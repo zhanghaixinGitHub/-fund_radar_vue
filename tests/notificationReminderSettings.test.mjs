@@ -182,22 +182,32 @@ test('关注列表包含没有规则的基金，可开启提醒并保留页码',
   assert.match(view.text(), /第 2 页/)
 })
 
-test('旧持仓提醒地址转到站内提醒并保留基金', async () => {
+test('旧提醒和分析地址保留各自的基金及历史报告定位', async () => {
   const routerStub = url(`export const createWebHistory=()=>({});export const createRouter=()=>({beforeEach:guard=>{globalThis.__reminderNavigationGuard=guard},afterEach:()=>{}})`)
   const authStub = url('export const useAuthStore=()=>({isAuthenticated:true,restoreSession:async()=>{},hasPermission:()=>true})')
+  const simulationStub = url(`export const getSimOverview=async()=>({positions:[{fundCode:'002112'}]})`)
   let code = stripTypeScriptTypes(read('../src/router/index.ts'))
   code = code.replaceAll("from 'vue-router'", `from '${routerStub}'`).replaceAll("from '@/stores/auth'", `from '${authStub}'`)
+    .replaceAll("from '@/api/simulation'", `from '${simulationStub}'`)
   await import(url(code))
   const target = await globalThis.__reminderNavigationGuard({
     name: 'portfolio-advice', fullPath: '/portfolio/advice?section=rules&fund=002112',
     query: { section: 'rules', fund: '002112' }, meta: {},
   })
   assert.deepEqual(target, { name: 'notifications', query: { section: 'holding-rules', fund: '002112' } })
-  const latest = await globalThis.__reminderNavigationGuard({
+  const history = await globalThis.__reminderNavigationGuard({
     name: 'portfolio-advice', fullPath: '/portfolio/advice?fund=002112',
-    query: { fund: '002112' }, meta: {},
+    query: { fund: '002112', section: 'history', report: 'saved', from: '/portfolio?section=holdings' }, meta: {},
   })
-  assert.equal(latest, true)
+  assert.equal(history.name, 'portfolio-fund-detail')
+  assert.deepEqual(history.params, { fundCode: '002112' })
+  assert.equal(history.query.tab, 'advice-history')
+  assert.equal(history.query.report, 'saved')
+  assert.equal(history.query.from, '/portfolio?section=holdings')
+  const watchOnly = await globalThis.__reminderNavigationGuard({
+    name: 'portfolio-advice', fullPath: '/portfolio/advice?fund=008888', query: { fund: '008888' }, meta: {},
+  })
+  assert.equal(watchOnly, true)
   delete globalThis.__reminderNavigationGuard
 })
 

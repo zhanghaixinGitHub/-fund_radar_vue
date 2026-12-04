@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { getSimOverview } from '@/api/simulation'
 import { useAuthStore } from '@/stores/auth'
 import type { AccountRole, PermissionCode } from '@/types/auth'
 
@@ -191,6 +192,17 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.roles && (!authStore.user || !to.meta.roles.includes(authStore.user.role))) {
     return { name: 'not-authorized' }
+  }
+  if (to.name === 'portfolio-advice') {
+    const { fund, section, from, report, page, size, start, end } = to.query
+    if (typeof fund === 'string' && /^\d{6}$/.test(fund)) {
+      // 旧地址也支持仅关注的基金；只有在本人持仓账本中找到该基金才转入持仓详情。
+      const overview = await getSimOverview().catch(() => null)
+      if (overview?.positions.some(position => position.fundCode === fund)) {
+        return { name: 'portfolio-fund-detail', params: { fundCode: fund },
+          query: { tab: section === 'history' ? 'advice-history' : 'advice', from, report, page, size, start, end }, hash: to.hash }
+      }
+    }
   }
   return true
 })

@@ -5,8 +5,6 @@ import HoldingReminderPanel from '@/components/HoldingReminderPanel.vue'
 import ListPagination from '@/components/ListPagination.vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { readLatestDecisions } from '@/api/multiPrediction'
-import type { DecisionReport } from '@/types/multiPrediction'
 import InvestmentPreferencePanel from '@/components/InvestmentPreferencePanel.vue'
 import AccountFundingPanel from '@/components/AccountFundingPanel.vue'
 import AccountRiskPanel from '@/components/AccountRiskPanel.vue'
@@ -28,6 +26,9 @@ import { planFrequency, simMoney, simPercent, simShares, simTime, simTone } from
 const props = defineProps<{ fundCode?: string }>()
 const FundDetailContent = defineAsyncComponent(() => import('@/components/FundDetailContent.vue'))
 const SimulationEarningsPage = defineAsyncComponent(() => import('@/views/SimulationEarningsPage.vue'))
+const PortfolioAdvicePage = defineAsyncComponent(() => import('@/views/PortfolioAdvicePage.vue'))
+const MultiPredictionPanel = defineAsyncComponent(() => import('@/components/MultiPredictionPanel.vue'))
+const MultiPredictionHistory = defineAsyncComponent(() => import('@/components/MultiPredictionHistory.vue'))
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -38,9 +39,6 @@ const overviewRequest = usePortfolioRequest<SimOverview | null>(getSimOverview, 
 const { data: overview, loading, error } = overviewRequest
 const compositionRequest = usePortfolioRequest<SimComposition | null>(getSimComposition, null, '持仓构成暂时无法读取，可重试。')
 const { data: composition, loading: compositionLoading, error: compositionError } = compositionRequest
-const adviceRequest = usePortfolioRequest<DecisionReport[]>(readLatestDecisions, [], '操作建议暂时无法读取，可进入详情重试。')
-const { data: advice } = adviceRequest
-const adviceByFund = computed(() => new Map(advice.value.map(item => [item.fundCode, item])))
 const plansRequest = usePortfolioRequest<SimPlan[]>(getSimPlans, [], '定投计划暂时无法读取，请重试。')
 const { data: plans, loading: plansLoading, error: plansError } = plansRequest
 const orders = ref<SimPage<SimOrder> | null>(null)
@@ -71,6 +69,8 @@ const keyword = ref(appliedKeyword.value)
 const selectedCode = computed(() => props.fundCode ?? (/^\d{6}$/.test(String(route.query.fundCode ?? '')) ? String(route.query.fundCode) : ''))
 const portfolioItems = computed(() => overview.value ? buildPortfolioList(overview.value) : [])
 const selectedPosition = computed(() => portfolioItems.value.find(p => p.fundCode === selectedCode.value) ?? null)
+const recordedPosition = computed(() => overview.value?.positions.find(p => p.fundCode === selectedCode.value))
+const hasPositiveShares = computed(() => Number(recordedPosition.value?.shares) > 0)
 // 本人确认持仓但尚无模拟记录的基金只补列名单；资产汇总仍使用实际账本，不把未知值补零。
 const positions = computed(() => {
   const query = appliedKeyword.value.toLocaleLowerCase()
@@ -143,7 +143,6 @@ async function load() {
 function loadSectionData(refresh = false) {
   if (section.value === 'overview' && (refresh || !compositionRequest.ready.value)) void compositionRequest.load()
   if (['holdings', 'plans', 'position'].includes(section.value) && (refresh || !plansRequest.ready.value)) void plansRequest.load()
-  if (section.value === 'holdings' && (refresh || !adviceRequest.ready.value)) void adviceRequest.load()
 }
 async function loadDetails() {
   const current = ++detailGeneration
@@ -299,13 +298,16 @@ watch([() => listLocation.value.page, planPage, section, plansRequest.ready], ()
 onMounted(() => {
   void load().then(async () => {
     await nextTick()
+    if (!alive || props.fundCode) return
     const top = takeEarningsScroll(route.fullPath) ?? takePortfolioScroll(route.fullPath)
-    if (alive && top !== null) globalThis.scrollTo({ top })
+    if (top !== null) globalThis.scrollTo({ top })
   })
   polling = globalThis.setInterval(() => { if (globalThis.document.visibilityState === 'visible' && !busy.value && !trade.value) void load() }, 60_000)
 })
 onBeforeRouteLeave(to => {
-  if (to.name === 'portfolio-advice') rememberPortfolioScroll(route.fullPath, globalThis.scrollY)
+  if (!props.fundCode && (to.name === 'portfolio-fund-detail' || to.name === 'portfolio-advice')) {
+    rememberPortfolioScroll(route.fullPath, globalThis.scrollY)
+  }
   if (to.name === 'portfolio-earnings') rememberEarningsScroll(route.fullPath, globalThis.scrollY)
 })
 onBeforeUnmount(() => { alive = false; detailGeneration++; globalThis.clearInterval(polling) })
@@ -519,6 +521,18 @@ onBeforeUnmount(() => { alive = false; detailGeneration++; globalThis.clearInter
           最近交易 · {{ simTime(recentOrder.createdAt) }} · {{ recentOrder.side === 'BUY' ? '买入' : '卖出' }} · {{ orderLabels[recentOrder.status] }}
         </p>
       </template>
+      <template v-if="fundCode && (section === 'advice' || section === 'advice-history')">
+        <PortfolioAdvicePage
+          v-if="recordedPosition"
+          :embedded-fund="fundCode"
+        />
+        <p
+          v-else
+          class="state-message"
+        >
+          这只基金暂无模拟持仓账本记录。
+        </p>
+      </template>
       <HoldingReminderPanel
         v-if="fundCode && section === 'reminders'"
         :fund-code="fundCode"
@@ -532,6 +546,24 @@ onBeforeUnmount(() => { alive = false; detailGeneration++; globalThis.clearInter
         v-if="holdingMaterialSection"
         embedded
       />
+      <template v-if="fundCode && (section === 'research' || section === 'prediction-history')">
+        <p
+          v-if="!hasPositiveShares"
+          class="state-message"
+        >
+          当前没有这只基金的持有份额。
+        </p>
+        <MultiPredictionPanel
+          v-else-if="section === 'research'"
+          :fund-code="fundCode"
+          scope="portfolio"
+        />
+        <MultiPredictionHistory
+          v-else
+          :fund-code="fundCode"
+          scope="portfolio"
+        />
+      </template>
       <!-- 账户汇总集中在总览，明细页直接展示当前功能，减少首屏重复信息。 -->
       <template v-if="section === 'overview'">
         <div class="sim-metrics">
@@ -1083,7 +1115,6 @@ onBeforeUnmount(() => { alive = false; detailGeneration++; globalThis.clearInter
       :key="managedPosition.fundCode"
       :position="managedPosition"
       :plan="planFor(managedPosition.fundCode) ?? null"
-      :initial-report="adviceByFund.get(managedPosition.fundCode) ?? null"
       :can-write="canWrite"
       :can-plan="canPlan"
       @close="closeManagement"

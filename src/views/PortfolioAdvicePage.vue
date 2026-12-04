@@ -14,11 +14,14 @@ import type { SimPosition } from '@/types/simulation'
 import { adviceLabel, reviewLabel } from '@/utils/advice'
 import { shanghaiDate, simMoney, simPercent, simShares, simTime, simTone } from '@/utils/simulation'
 
+const props = defineProps<{ embeddedFund?: string }>()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const { section } = usePageNavigation()
-const code = computed(() => String(route.query.fund ?? ''))
+const { section: pageSection } = usePageNavigation()
+const section = computed(() => props.embeddedFund
+  ? (pageSection.value === 'advice-history' ? 'history' : 'latest') : pageSection.value)
+const code = computed(() => props.embeddedFund ?? String(route.query.fund ?? ''))
 /** 当前持仓、已清仓记录和本人关注共同作为综合建议入口；最终范围仍由服务端验证。 */
 const positions = ref<SimPosition[]>([])
 const follows = ref<WatchlistItem[]>([])
@@ -26,7 +29,7 @@ const candidates = computed(() => [...positions.value, ...follows.value.filter(f
 const positionsLoaded = ref(false)
 const positionsError = ref(false)
 const followsError = ref(false)
-const positionsLoading = ref(true)
+const positionsLoading = ref(!props.embeddedFund)
 const heldPositions = computed(() => positions.value.filter(item => Number(item.shares) > 0)
   .sort((left, right) => left.fundCode.localeCompare(right.fundCode)))
 const currentFund = computed(() => candidates.value.find(item => item.fundCode === code.value))
@@ -54,7 +57,7 @@ async function loadPositions() {
   }
 }
 // 延后到setup声明完成，避免同步失败时读取尚未初始化的页面生命周期状态。
-const positionsReady = Promise.resolve().then(loadPositions)
+const positionsReady = Promise.resolve().then(() => { if (!props.embeddedFund) return loadPositions() })
 const fundInvalid = computed(() => !!code.value && positionsLoaded.value && !positionsError.value
   && !followsError.value
   && !candidates.value.some((item) => item.fundCode === code.value))
@@ -180,9 +183,10 @@ onBeforeUnmount(() => { alive = false; generation++; positionsGeneration++; canc
 <template>
   <section
     class="sim-page advice-page"
-    aria-labelledby="advice-title"
+    :aria-labelledby="embeddedFund ? undefined : 'advice-title'"
   >
     <h1
+      v-if="!embeddedFund"
       id="advice-title"
       class="visually-hidden"
     >
@@ -192,10 +196,14 @@ onBeforeUnmount(() => { alive = false; generation++; positionsGeneration++; canc
       class="fund-results-panel advice-results-panel"
       aria-label="持仓分析内容"
     >
-      <h2 class="fund-results-title">
+      <h2
+        v-if="!embeddedFund"
+        class="fund-results-title"
+      >
         持仓分析
       </h2>
       <form
+        v-if="!embeddedFund"
         class="fund-filter-toolbar"
         aria-label="选择分析基金"
         :aria-busy="positionsLoading || searching"

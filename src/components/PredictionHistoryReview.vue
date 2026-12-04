@@ -2,7 +2,7 @@
 import type { PredictionReviewPeriod } from '@/types/predictionReview'
 import { reviewDateRange, reviewDirection, isSupplementaryReview } from '@/utils/predictionReview'
 import PredictionHistoryDisclosure from '@/components/PredictionHistoryDisclosure.vue'
-defineProps<{ period: PredictionReviewPeriod; detailed?: boolean }>()
+defineProps<{ period: PredictionReviewPeriod }>()
 const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
 </script>
 
@@ -29,11 +29,11 @@ const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZo
     <p class="review-time">
       分析于 {{ time(period.analysisAt) }}
     </p>
-    <component
-      :is="detailed ? 'section' : PredictionHistoryDisclosure"
-      v-bind="detailed ? {} : { label: '查看当时依据', title: `${period.startDate} · ${period.horizonId === 'T1' ? '一日' : period.horizonId === 'T5_V1' ? '五日' : period.horizonId === 'T20_V1' ? '二十日' : '半年'}判断依据` }"
+    <PredictionHistoryDisclosure
+      label="查看当时依据"
+      :title="`${period.startDate} · ${period.horizonId === 'T1' ? '一日' : period.horizonId === 'T5_V1' ? '五日' : period.horizonId === 'T20_V1' ? '二十日' : '半年'}判断依据`"
     >
-      <p v-if="!detailed">
+      <p>
         {{ reviewDirection(period) }} · {{ reviewDateRange(period) }}<br>分析于 {{ time(period.analysisAt) }}
       </p>
       <p>{{ period.summary }}</p>
@@ -52,7 +52,7 @@ const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZo
         {{ limitation }}
       </p>
       <p>判断把握较低，不代表实际收益；未纳入准确率统计。</p>
-    </component>
+    </PredictionHistoryDisclosure>
   </div>
 </template>
 

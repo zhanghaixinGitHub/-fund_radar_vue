@@ -2,12 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { readScrollMemory, saveScrollMemory, workspaceScrollKey } from '@/utils/workspaceScroll'
 import { useRoute } from 'vue-router'
-import DecisionPanelV2 from '@/components/DecisionPanelV2.vue'
 import { getFundDetail } from '@/api/funds'
 import { usePortfolioRequest } from '@/composables/usePortfolioRequest'
 import { useAuthStore } from '@/stores/auth'
 import type { FundDetail } from '@/types/fund'
-import type { DecisionReport } from '@/types/multiPrediction'
 import type { SimPlan } from '@/types/simulation'
 import type { PortfolioListItem } from '@/utils/portfolioList'
 import { formatChangeRate, fundTypeLabel } from '@/utils/fundPresentation'
@@ -17,7 +15,6 @@ import { earningsMoney } from '@/utils/simulationEarnings'
 const props = defineProps<{
   position: PortfolioListItem
   plan: SimPlan | null
-  initialReport: DecisionReport | null
   canWrite: boolean
   canPlan: boolean
 }>()
@@ -196,17 +193,6 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <details
-      v-if="position.kind === 'recorded'"
-      class="holding-drawer-section"
-    >
-      <summary>持仓分析</summary>
-      <DecisionPanelV2
-        :fund-code="position.fundCode"
-        :initial-report="initialReport"
-        compact
-      />
-    </details>
     <p
       v-if="position.kind !== 'unrecorded'"
       class="holding-drawer-simulation"
@@ -228,12 +214,5 @@ onBeforeUnmount(() => {
 .holding-management-drawer .holding-quick-metrics { row-gap: 12px; margin: 16px 0 12px; }
 .holding-quick-metrics dd { margin: 6px 0 0; }
 .holding-management-drawer .quick-drawer-actions { margin-top: 16px; }
-.holding-drawer-section summary { cursor: pointer; color: var(--ui-primary); }
 .holding-drawer-simulation { margin: 32px 0 0; padding: 15px; border-radius: 8px; background: var(--ui-canvas); color: var(--ui-muted); font-size: 12px; text-align: center; }
-.holding-management-drawer :deep(.decision-panel) { padding: 0; margin: 20px 0 0; border: 0; background: transparent; }
-.holding-management-drawer :deep(.decision-panel .section-heading) { display: block; }
-.holding-management-drawer :deep(.decision-panel h2) { margin: 0 0 12px; font-size: 18px; }
-.holding-management-drawer :deep(.decision-panel .section-heading .primary-button) { width: 100%; margin-top: 8px; color: var(--ui-primary); background: #fff; border-color: #cbd8c9; }
-.holding-management-drawer :deep(.decision-panel .section-heading .primary-button:hover:not(:disabled)) { color: var(--ui-ink); background: #dde7d6; border-color: #a5b79e; }
-.holding-management-drawer :deep(.decision-panel > .holding-action-button) { margin-top: 16px; }
 </style>

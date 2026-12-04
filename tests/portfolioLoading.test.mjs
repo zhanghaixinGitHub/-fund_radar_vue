@@ -72,12 +72,12 @@ test('详情的交易和定投固定读取当前基金，外层与查询参数�
   assert.deepEqual(state.filteredPlans.value.map(plan => plan.fundCode), ['008888'])
 })
 
-test('持仓先显示：计划和建议一直等待也不阻塞，持仓页不请求构成', async t => {
+test('持仓优先显示，定投读取不阻塞，持仓页不请求构成或建议', async t => {
   const { requests, state } = mount(t)
   await tick()
   assert.equal(requests.getSimComposition, undefined)
   assert.equal(requests.getSimPlans.length, 1)
-  assert.equal(requests.advice.length, 1)
+  assert.equal(requests.advice, undefined)
   requests.getSimOverview[0].resolve(overview()); await tick()
   assert.equal(state.overview.value.marketValue, '123')
   assert.equal(state.loading.value, false)

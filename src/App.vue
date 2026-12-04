@@ -31,7 +31,7 @@ const adminEntryPermissions: PermissionCode[] = [
 ]
 const hasAdminAccess = computed(() => adminEntryPermissions.some((permission) => can(permission)))
 const brandTarget = computed(() => (isAdminArea.value ? '/admin' : '/funds'))
-// 持仓分析页的基金在 query.fund 里，其他详情页在路径参数里；用于侧栏基金上下文。
+// 旧分析链接仍可能在查询参数里指定基金。
 const fundContext = computed(() => route.name === 'portfolio-fund-detail' ? '' : String(route.params.fundCode ?? '') ||
   (route.name === 'portfolio-advice' ? String(route.query.fund ?? '') : ''))
 
@@ -198,13 +198,6 @@ async function signOut(): Promise<void> {
           to="/portfolio"
         >
           我的持仓
-        </RouterLink>
-        <RouterLink
-          v-if="can('PORTFOLIO_SELF_READ')"
-          :class="{ 'is-active-module': moduleLabel === '持仓分析' }"
-          to="/portfolio/advice"
-        >
-          持仓分析
         </RouterLink>
         <RouterLink
           v-if="can('NOTIFICATION_SELF_READ')"

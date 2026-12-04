@@ -2,10 +2,17 @@ import { get, post } from './http'
 import type { DecisionReport, MultiCurrent, PredictionTask } from '@/types/multiPrediction'
 import type { AnalysisReviewCursor, AnalysisReviewPage } from '@/types/analysisReview'
 
-/** 只读取当前本人关注基金的独立回看，不调用生成或准确率接口。 */
-export async function readAnalysisReviews(code: string, cursor?: AnalysisReviewCursor): Promise<AnalysisReviewPage> {
+export type FundPredictionScope = 'watchlist' | 'portfolio'
+
+export function fundPredictionPath(code: string, scope: FundPredictionScope = 'watchlist') {
+  const base = scope === 'portfolio' ? '/api/v1/portfolio/funds' : '/api/v1/watchlist'
+  return `${base}/${encodeURIComponent(code)}`
+}
+
+/** 读取当前基金的独立回看。 */
+export async function readAnalysisReviews(code: string, cursor?: AnalysisReviewCursor, scope?: FundPredictionScope): Promise<AnalysisReviewPage> {
   const query = cursor ? `?before=${encodeURIComponent(cursor.before)}&beforeId=${encodeURIComponent(cursor.beforeId)}` : ''
-  const result = await get<AnalysisReviewPage>(`/api/v1/watchlist/${encodeURIComponent(code)}/analysis-reviews${query}`)
+  const result = await get<AnalysisReviewPage>(`${fundPredictionPath(code, scope)}/analysis-reviews${query}`)
   if (result.items.some(item => item.fundCode !== code || item.recordType !== 'COMPREHENSIVE_ASOF_REVIEW' || item.excludedFromAccuracy !== true)) {
     throw new Error('综合回看与本基金不一致，已停止展示。')
   }
@@ -19,8 +26,6 @@ export const readPredictionTask = (id: string) => get<PredictionTask>(`/api/v1/w
 export const readLatestPredictionTask = () => get<PredictionTask | null>('/api/v1/watchlist/predictions/tasks/latest')
 export const retryPredictionTask = (id: string) => post<PredictionTask>(`/api/v1/watchlist/predictions/tasks/${encodeURIComponent(id)}/retry`)
 export const readDecision = (code: string) => get<DecisionReport | null>(`/api/v1/portfolio/funds/${encodeURIComponent(code)}/decision`)
-export const readLatestDecisions = (signal?: AbortSignal) => get<DecisionReport[]>('/api/v1/portfolio/decisions/latest', signal)
-export const generateDecision = (code: string) => post<DecisionReport>(`/api/v1/portfolio/funds/${encodeURIComponent(code)}/decision/generate`)
 export const readDecisionHistory = (code: string, page = 1) => get<DecisionReport[]>(`/api/v1/portfolio/funds/${encodeURIComponent(code)}/decision/history?page=${page}`)
 export interface DecisionOutcome { horizon_id: string; outcomes: { correct: boolean; totalReturn: string; checkedAt: string }[] | null; check_state: { summary?: string } | null }
 export const readDecisionOutcomes = (code: string, page = 1) => get<Record<string, DecisionOutcome>>(`/api/v1/portfolio/funds/${encodeURIComponent(code)}/decision/outcomes?page=${page}`)

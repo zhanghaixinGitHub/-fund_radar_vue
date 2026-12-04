@@ -74,6 +74,8 @@ async function mount(t, readResult, target = '2026-11-12') {
 test('真实四卡显示本期预测和半年待核日期，点击周期仅切换依据', async t => {
   const view = await mount(t, code => snapshot(code))
   assert.equal(view.buttons().length, 4)
+  assert.match(view.text(), /接下来，可能涨还是跌？.*下一个交易日 2026-11-12/)
+  assert.doesNotMatch(view.text(), /基准净值日 2026-11-11/)
   assert.match(view.text(), /一日预测.*偏下跌.*目标日 2026-11-12/)
   assert.match(view.text(), /偏上涨.*到期估值日待确认.*名义到期 2027-05-11/)
   await view.buttons()[3].props.onClick()
@@ -111,6 +113,7 @@ test('暂不判断在卡片保留原因，并在依据区解释取舍', async t 
 
 test('没有本期结果时显示已确认的日期，抽屉也只说明本期状态', async t => {
   const view = await mount(t, () => null, '2026-11-17')
+  assert.match(view.text(), /下一个交易日 2026-11-17/)
   await view.buttons()[0].props.onClick()
   await settle()
   assert.deepEqual(view.calls, ['006730'])

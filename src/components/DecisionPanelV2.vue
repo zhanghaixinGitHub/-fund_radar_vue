@@ -3,17 +3,14 @@ import ListPagination from '@/components/ListPagination.vue'
 import HoldingAdviceDetails from '@/components/HoldingAdviceDetails.vue'
 import PredictionHistoryDrawer from '@/components/PredictionHistoryDrawer.vue'
 import { useRoute } from 'vue-router'
-import { useAuthStore } from '@/stores/auth'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { readDecision, readDecisionHistory, readDecisionOutcomes, generateDecision } from '@/api/multiPrediction'
+import { readDecision, readDecisionHistory, readDecisionOutcomes } from '@/api/multiPrediction'
 import type { DecisionOutcome } from '@/api/multiPrediction'
 import type { DecisionReport } from '@/types/multiPrediction'
 import { sortPredictionEvidence, sortPredictionHorizons } from '@/utils/predictionHorizon'
 import { findLastPage, readFixedPage } from '@/utils/pagination'
 const props = defineProps<{ fundCode: string; compact?: boolean; historyOnly?: boolean; initialReport?: DecisionReport | null }>()
 const route = useRoute()
-const auth = useAuthStore()
-const generating = ref(false)
 const report = ref<DecisionReport | null>(null), history = ref<DecisionReport[]>([])
 const selectedHistory = ref<DecisionReport | null>(null)
 const error = ref('')
@@ -75,17 +72,6 @@ async function load() {
   } catch (e) { if (run === sequence) error.value = e instanceof Error ? e.message : '建议读取失败' }
   finally { if (run === sequence) { historyLoading.value = false; reportLoading.value = false } }
 }
-async function reassess() {
-  if (generating.value || reportLoading.value || !auth.hasPermission('SIM_PORTFOLIO_SELF_WRITE')) return
-  const run = ++sequence
-  const code = props.fundCode
-  generating.value = true; error.value = ''
-  try {
-    await generateDecision(code)
-    if (run === sequence) await load()
-  } catch { if (run === sequence) error.value = '本次建议未能确认保存，请重新读取后再试。原建议保留。' }
-  finally { generating.value = false }
-}
 async function historyPage(value: number, size = pageSize.value) {
   if (historyLoading.value || value < 1) return
   selectedHistory.value = null
@@ -119,7 +105,7 @@ onBeforeUnmount(() => { ++sequence; globalThis.clearInterval(clockTimer) })
 <template>
   <section
     class="decision-panel"
-    :aria-busy="historyLoading || reportLoading || generating"
+    :aria-busy="historyLoading || reportLoading"
     aria-label="持仓综合建议"
   >
     <div
@@ -129,15 +115,6 @@ onBeforeUnmount(() => { ++sequence; globalThis.clearInterval(clockTimer) })
       <div>
         <h2>{{ title }}</h2>
       </div>
-      <button
-        v-if="!compact && !historyOnly && auth.hasPermission('SIM_PORTFOLIO_SELF_WRITE')"
-        class="secondary-button"
-        type="button"
-        :disabled="generating || reportLoading"
-        @click="reassess"
-      >
-        {{ generating ? '正在评估…' : report ? '重新评估' : '生成建议' }}
-      </button>
     </div>
     <p
       v-if="error"
@@ -335,7 +312,7 @@ onBeforeUnmount(() => { ++sequence; globalThis.clearInterval(clockTimer) })
     <RouterLink
       v-if="compact"
       class="holding-action-button"
-      :to="{ name: 'portfolio-advice', query: { fund: fundCode, from: route.fullPath } }"
+      :to="{ name: 'portfolio-fund-detail', params: { fundCode }, query: { tab: 'advice', from: route.fullPath } }"
     >
       查看完整分析与历史
     </RouterLink>

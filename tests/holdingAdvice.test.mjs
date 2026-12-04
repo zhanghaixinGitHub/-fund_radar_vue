@@ -113,7 +113,7 @@ test('抽屉只读核对最新报告，不自动生成', async t => {
 })
 test('建议页面不再显示生成按钮，仍可切换基金查看已有建议', async t => {
   const view = await mount(t, code => report(code))
-  assert.equal(view.buttons().some(n => /生成当前综合建议/.test(textOf(n))), false)
+  assert.equal(view.buttons().some(n => textOf(n).trim() === '重新评估'), false)
   view.fund.value = '021740'
   await settle()
   assert.match(view.text(), /021740继续持有/)
@@ -195,6 +195,7 @@ test('读取完成前不闪现尚无建议或默认偏好，切换基金也不�
 test('读取成功为空才显示尚无建议，读取失败只显示错误与重试', async t => {
   const empty = await mount(t, () => null)
   assert.match(empty.text(), /尚无综合建议/)
+  assert.equal(empty.buttons().some(n => textOf(n).trim() === '生成建议'), false)
   const failed = await mount(t, () => { throw new Error('暂时无法读取') })
   assert.match(failed.text(), /综合建议暂时无法读取.*重新读取/)
   assert.doesNotMatch(failed.text(), /尚无综合建议|尚未设置个人偏好/)

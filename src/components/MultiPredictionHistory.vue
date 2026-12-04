@@ -3,35 +3,34 @@ import ListPagination from '@/components/ListPagination.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { get } from '@/api/http'
 import { getDirection1dEvidence, getDirection1dFundHistory } from '@/api/direction1d'
-import { readAnalysisReviews } from '@/api/multiPrediction'
+import { fundPredictionPath, readAnalysisReviews, type FundPredictionScope } from '@/api/multiPrediction'
 import type { Direction1dEvidence } from '@/types/direction1d'
 import { usePredictionHistory } from '@/composables/usePredictionHistory'
 import { groupPredictionHistory, historyItemView, historyPeriods } from '@/utils/predictionHistory'
 import type { HistoryItem, MultiHistoryRow } from '@/utils/predictionHistory'
 import { dailyPredictionEvidence, multiPredictionEvidence } from '@/utils/predictionEvidence'
+import { shanghaiDate } from '@/utils/simulation'
 import PredictionEvidenceBody from '@/components/PredictionEvidenceBody.vue'
 import AnalysisReviewBody from '@/components/AnalysisReviewBody.vue'
 import { readPredictionReviewHistory } from '@/api/predictionReview'
 import PredictionHistoryReview from '@/components/PredictionHistoryReview.vue'
 import PredictionHistoryDrawer from '@/components/PredictionHistoryDrawer.vue'
-import PredictionHistoryDisclosure from '@/components/PredictionHistoryDisclosure.vue'
 
-const props = defineProps<{ fundCode: string }>()
+const props = defineProps<{ fundCode: string; scope?: FundPredictionScope }>()
 const { multi, daily, reviews, v2, busy, errors, more, hasMore, load, dailyDateComplete, v2DateComplete,
   loadDays, dayBusy, dayError, multiDateComplete } = usePredictionHistory(
   () => props.fundCode,
   {
-    multi: (code, cursor) => get<{ items: MultiHistoryRow[] }>(`/api/v1/watchlist/${code}/predictions/history${cursor
+    multi: (code, cursor) => get<{ items: MultiHistoryRow[] }>(`${fundPredictionPath(code, props.scope)}/predictions/history${cursor
       ? `?before=${encodeURIComponent(cursor.generatedAt)}&beforeId=${encodeURIComponent(cursor.predictionId)}` : ''}`),
-    daily: getDirection1dFundHistory,
-    reviews: readAnalysisReviews,
-    v2: readPredictionReviewHistory,
+    daily: (code, page, cursor) => getDirection1dFundHistory(code, page, cursor, undefined, props.scope),
+    reviews: (code, cursor) => readAnalysisReviews(code, cursor, props.scope),
+    v2: (code, cursor) => readPredictionReviewHistory(code, cursor, props.scope),
     days: (code, dates) => get<{ items: MultiHistoryRow[]; dates: string[] }>(
-      `/api/v1/watchlist/${code}/predictions/history-days?${new globalThis.URLSearchParams({ dates: dates.join(',') })}`),
+      `${fundPredictionPath(code, props.scope)}/predictions/history-days?${new globalThis.URLSearchParams({ dates: dates.join(',') })}`),
   },
 )
 const expandedId = ref<string | null>(null)
-const selectedRevision = ref<Record<string, string>>({})
 const dailyEvidence = ref<Record<string, Direction1dEvidence>>({})
 const evidenceLoadingId = ref<string | null>(null)
 const evidenceErrorId = ref<string | null>(null)
@@ -41,29 +40,35 @@ const historyPageSize = ref(10)
 const pagingBusy = ref(false)
 const pagingError = ref('')
 let pagingGeneration = 0
+const historyThroughDate = ref(shanghaiDate())
+let dateTimer: ReturnType<typeof globalThis.setTimeout>
+
+function scheduleHistoryDateChange() {
+  historyThroughDate.value = shanghaiDate()
+  const nextDay = Date.parse(`${historyThroughDate.value}T00:00:00+08:00`) + 86_400_000
+  dateTimer = globalThis.setTimeout(scheduleHistoryDateChange, Math.max(0, nextDay - Date.now()))
+}
+scheduleHistoryDateChange()
 
 /** 四个周期保留固定位置；跨页的一日记录读齐前不展示可能已经过时的版本。 */
-const days = computed(() => groupPredictionHistory(props.fundCode, multi.value, daily.value, reviews.value, v2.value).map(day => ({
+const days = computed(() => groupPredictionHistory(props.fundCode, multi.value, daily.value, reviews.value, v2.value)
+  .filter(day => day.date <= historyThroughDate.value).map(day => ({
   date: day.date,
   reviews: day.reviews,
-  revisions: dailyDateComplete(day.date) ? day.dailyRevisions : [],
   slots: historyPeriods.map(period => {
     const source = period.id === 'T1_V1' ? 'daily' : 'multi'
     const complete = source === 'multi' ? multiDateComplete(day.date) || !more.value.multi : dailyDateComplete(day.date)
-    const item = complete ? (source === 'daily'
-      ? (props.fundCode === '002112' ? day.items[period.id] : day.dailyRevisions.find(row => row.id === selectedRevision.value[day.date]) ?? day.items[period.id])
-      : day.items[period.id]) : undefined
     const reviewId = period.id === 'T1_V1' ? 'T1' : period.id
-    const versions = (day.analyses ?? []).flatMap(analysis => analysis.periods.filter(p => p.horizonId === reviewId)
-      .map(p => ({ releaseId: analysis.releaseId, period: p })))
-    return { ...period, item, review: versions[0]?.period, versions, view: item ? historyItemView(item) : null,
+    const review = day.analyses?.flatMap(analysis => analysis.periods).find(p => p.horizonId === reviewId)
+    const item = complete && !review ? day.items[period.id] : undefined
+    return { ...period, item, review, view: item ? historyItemView(item) : null,
       empty: errors.value[source] || (source === 'multi' && dayError.value) ? '暂时无法读取'
         : busy.value || (source === 'multi' && dayBusy.value) ? '正在读取…'
           : !complete ? '预测待加载' : '没有预测',
     }
   }),
 })))
-// 按日期分组分页，不拆散同一天的四个预测周期和修订记录。
+// 按日期分页，同一天的四个周期一起展示。
 const visibleDays = computed(() => days.value.slice((historyPage.value - 1) * historyPageSize.value, historyPage.value * historyPageSize.value))
 const visibleDates = computed(() => visibleDays.value.map(day => day.date))
 watch([busy, dayBusy, () => visibleDates.value.join(',')], () => {
@@ -87,7 +92,7 @@ async function changeHistoryPage(value: number, size: number, toLast = false) {
       if (!toLast && days.value.length > value * size && (!lastDate || dailyDateComplete(lastDate) && v2DateComplete(lastDate))) break
       await load()
       if (run !== pagingGeneration || code !== props.fundCode) return
-      if (Object.values(errors.value).some(Boolean)) return
+      if (Object.values(errors.value).some(Boolean)) break
     }
     if (toLast && hasMore.value) {
       pagingError.value = '较早记录较多，暂时无法跳至尾页。已读取的记录可继续翻页查看。'
@@ -107,7 +112,7 @@ watch(busy, value => {
     && (days.value.length < historyPageSize.value || visibleDates.value.some(date => !dailyDateComplete(date) || !v2DateComplete(date)))
     && !Object.values(errors.value).some(Boolean)) void changeHistoryPage(1, historyPageSize.value)
 })
-onBeforeUnmount(() => { ++pagingGeneration })
+onBeforeUnmount(() => { ++pagingGeneration; globalThis.clearTimeout(dateTimer) })
 const selected = computed(() => days.value.flatMap(day => day.slots).find(slot => slot.item?.id === expandedId.value))
 const evidence = computed(() => {
   const item = selected.value?.item
@@ -133,7 +138,7 @@ async function readEvidence(item: HistoryItem) {
   evidenceLoadingId.value = item.id
   evidenceErrorId.value = null
   try {
-    const result = await getDirection1dEvidence(props.fundCode, item.id)
+    const result = await getDirection1dEvidence(props.fundCode, item.id, props.scope)
     if (run === sequence) dailyEvidence.value[item.id] = result
   } catch {
     if (run === sequence) evidenceErrorId.value = item.id
@@ -146,13 +151,9 @@ function toggleEvidence(item: HistoryItem) {
   expandedId.value = item.id
   void readEvidence(item)
 }
-function changeRevision() {
-  expandedId.value = null
-}
 watch(() => props.fundCode, () => {
   sequence++
   expandedId.value = null
-  selectedRevision.value = {}
   dailyEvidence.value = {}
   evidenceLoadingId.value = null
   evidenceErrorId.value = null
@@ -167,19 +168,16 @@ onBeforeUnmount(() => { sequence++ })
     :aria-busy="busy"
   >
     <header class="history-heading">
-      <div>
-        <h2 id="prediction-history-title">
-          预测历史
-        </h2>
-        <p>{{ fundCode === '002112' ? '每个预测日展示最新判断及当时依据。' : '按预测起始日归组；一日判断保留每次更新及当时依据。' }}</p>
-      </div>
+      <h2 id="prediction-history-title">
+        预测历史
+      </h2>
       <span
         v-if="days.length"
         class="history-count"
       >已展示 {{ days.length }} 个日期</span>
     </header>
     <template
-      v-for="source in (['daily', 'multi', 'reviews', 'v2'] as const)"
+      v-for="source in (['daily', 'reviews'] as const)"
       :key="source"
     >
       <p
@@ -258,57 +256,11 @@ onBeforeUnmount(() => { sequence++ })
             <h4>{{ slot.label }}</h4>
             <span>{{ slot.duration }}</span>
           </div>
-          <template v-if="slot.review">
-            <PredictionHistoryReview :period="slot.review" />
-            <PredictionHistoryDisclosure
-              v-if="slot.versions.length > 1"
-              class="history-revisions"
-              :label="`此前判断（${slot.versions.length - 1}次）`"
-              :title="`${day.date} · ${slot.label}此前判断`"
-            >
-              <PredictionHistoryReview
-                v-for="version in slot.versions.slice(1)"
-                :key="version.releaseId"
-                :period="version.period"
-                detailed
-              />
-            </PredictionHistoryDisclosure>
-          </template>
-          <component
-            :is="slot.review ? PredictionHistoryDisclosure : 'div'"
-            v-if="slot.item && slot.view"
-            v-bind="slot.review ? { label: '此前预测及到期结果', title: `${day.date} · ${slot.label}此前预测及到期结果` } : {}"
-          >
-            <PredictionHistoryDisclosure
-              v-if="fundCode !== '002112' && slot.id === 'T1_V1' && day.revisions.length > 1"
-              class="history-revisions"
-              label="当日历次判断"
-              :title="`${day.date} · 一日历次判断`"
-            >
-              <label>选择当日判断
-                <select
-                  :value="selectedRevision[day.date] ?? day.revisions.at(-1)?.id"
-                  :aria-label="`${day.date} 一日历次判断`"
-                  @change="selectedRevision[day.date] = ($event.target as HTMLSelectElement).value; changeRevision()"
-                >
-                  <option
-                    v-for="(revision, index) in day.revisions"
-                    :key="revision.id"
-                    :value="revision.id"
-                  >
-                    {{ timeText(revision.generatedAt) }} · {{ historyItemView(revision).direction }}{{ index === 0 ? '（首次）' : index === day.revisions.length - 1 ? '（最后一次）' : '' }}
-                  </option>
-                </select>
-              </label>
-              <p>{{ slot.view.direction }} · 生成于 {{ timeText(slot.item.generatedAt) }}</p>
-              <button
-                type="button"
-                class="history-link"
-                @click="toggleEvidence(slot.item)"
-              >
-                查看这次判断的依据
-              </button>
-            </PredictionHistoryDisclosure>
+          <PredictionHistoryReview
+            v-if="slot.review"
+            :period="slot.review"
+          />
+          <div v-else-if="slot.item && slot.view">
             <strong
               class="history-direction"
               :class="`tone-${slot.view.tone}`"
@@ -357,9 +309,9 @@ onBeforeUnmount(() => { sequence++ })
             >
               查看依据 <span aria-hidden="true">›</span>
             </button>
-          </component>
+          </div>
           <p
-            v-else-if="!slot.review"
+            v-else
             class="history-slot-empty"
           >
             {{ slot.empty }}
@@ -455,8 +407,7 @@ onBeforeUnmount(() => { sequence++ })
 <style scoped>
 .prediction-history { --history-rise: #b43d3d; --history-fall: #0f766e; --history-muted: #536c63; min-width: 0; margin-top: 24px; container: prediction-history / inline-size; overflow-anchor: none; }
 .history-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
-.prediction-history .history-heading h2 { margin: 0 0 6px; font-size: 20px; }
-.history-heading p { margin: 0; color: #536c63; font-size: 13px; }
+.prediction-history .history-heading h2 { margin: 0; font-size: 20px; }
 .history-count { flex-shrink: 0; padding-top: 5px; color: #536c63; font-size: 12px; }
 .history-day { margin-top: 16px; overflow: hidden; border: 1px solid var(--workspace-border, #dfe8e3); border-radius: 10px; background: #fff; }
 .history-day-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; padding: 14px 20px; background: #f8faf9; border-bottom: 1px solid #e4ebe7; }
@@ -473,8 +424,6 @@ onBeforeUnmount(() => { sequence++ })
 .tone-down { color: var(--history-fall); }
 .tone-flat, .tone-neutral, .tone-non_up, .tone-non-up { color: #536c63; }
 .history-period { margin: 6px 0 16px; color: #536c63; font-size: 12px; font-variant-numeric: tabular-nums; }
-.history-revisions { display: grid; gap: 4px; margin-top: 4px; color: #536c63; font-size: 12px; }
-.history-revisions select { width: 100%; min-width: 0; min-height: 44px; padding: 6px; border: 1px solid #cbd9d1; border-radius: 5px; background: #fff; color: #294c3e; }
 .history-results { margin: 0; font-size: 13px; }
 .history-results > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
 .history-results dt { color: #536c63; }
@@ -482,8 +431,8 @@ onBeforeUnmount(() => { sequence++ })
 .history-actual-direction { color: #536c63; font-size: 12px; }
 .history-result { display: inline-block; padding: 2px 8px; border-radius: 5px; font-size: 12px; }
 .is-pending { background: #f0f3f1; color: #536c63; }
-.is-correct { background: #e8f4ee; color: #176348; }
-.is-incorrect { background: #fcf1e9; color: #925623; }
+.is-correct { background: #fcf1e9; color: #925623; }
+.is-incorrect { background: #e8f4ee; color: #176348; }
 .history-generated { margin: 16px 0 0; color: #647b72; font-size: 11px; font-variant-numeric: tabular-nums; }
 .history-link { display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 0; border: 0; background: transparent; color: #0f766e; font: inherit; font-size: 13px; text-align: left; text-decoration: none; cursor: pointer; }
 .history-basis-toggle { align-self: flex-start; margin-top: auto; }

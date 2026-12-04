@@ -45,12 +45,12 @@ async function mount(t, options={}) {
   api.getAdviceHistory=async code=>{calls.history.push(code);return emptyHistory}
   globalThis[key]={route,router,api,
     getSimOverview:async()=>{calls.overview++;return options.overview?options.overview(calls.overview):{positions}},
-    section:computed(()=>['diagnosis','review'].includes(route.query.section)?'latest':route.query.section??'latest'),
+    section:computed(()=>route.query.tab??(['diagnosis','review'].includes(route.query.section)?'latest':route.query.section??'latest')),
     getWatchlist:async query=>{calls.watchlist.push(query);return options.watchlist?options.watchlist(query):{items:[]}}}
   const {descriptor}=parse(read('../src/views/PortfolioAdvicePage.vue'))
   const script=compileScript(descriptor,{id:key,inlineTemplate:true})
   let code=ts.transpileModule(script.content,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
-  const stub=url(`import {h} from '${vue}';export default {props:['fundCode','historyOnly'],setup:p=>()=>h('p',{},'建议组件 '+p.fundCode+(p.historyOnly?' 历史':''))}`)
+  const stub=url(`import {h} from '${vue}';export default {props:{fundCode:String,historyOnly:Boolean},setup:p=>()=>h('p',{},'建议组件 '+p.fundCode+(p.historyOnly?' 历史':''))}`)
   for(const [from,to] of Object.entries({
     vue,'vue-router':url(`import {h} from '${vue}';export const useRoute=()=>globalThis[${JSON.stringify(key)}].route;export const useRouter=()=>globalThis[${JSON.stringify(key)}].router;export const RouterLink={props:['to'],setup:(props,{slots})=>()=>h('a',{'data-section':props.to.query?.section,'data-fund':props.to.query?.fund},slots.default?.())}`),
     '@/api/advice':url(`export const {${Object.keys(api).join(',')}}=globalThis[${JSON.stringify(key)}].api`),
@@ -66,7 +66,7 @@ async function mount(t, options={}) {
   })) code=code.replaceAll(`from '${from}'`,`from '${to}'`).replaceAll(`from "${from}"`,`from '${to}'`)
   const component=(await import(url(code))).default
   const root={children:[]}
-  const app=renderer.createApp({setup:()=>()=>h(component)})
+  const app=renderer.createApp({setup:()=>()=>h(component, options.props)})
   t.after(()=>{app.unmount();delete globalThis[key]})
   app.mount(root);await settle()
   return {route,calls,text:()=>textOf(root),nodes:()=>nodes(root),select:async value=>{const input=nodes(root).find(n=>n.props?.id==='advice-fund-keyword'); input.props['onUpdate:modelValue'](value); input.props.onInput(); await settle(); await nodes(root).find(n=>n.type==='form').props.onSubmit({preventDefault(){}}); await settle()}}
@@ -82,6 +82,19 @@ test('直接进入留空，普通搜索框不弹下拉且输入不查询',async 
   assert.deepEqual(view.calls.history,[]);assert.deepEqual(view.calls.generate,[])
   assert.equal(view.nodes().some(n=>n.props?.role==='listbox'),false)
   assert.match(view.text(),/查询/)
+})
+test('持仓详情按当前基金显示建议，在同一页切换历史且无需重新查询持仓', async t => {
+  const view = await mount(t, { props: { embeddedFund: '000002' }, query: { tab: 'advice', fund: '000001' } })
+  assert.match(view.text(), /建议组件 000002/)
+  assert.doesNotMatch(view.text(), /建议组件 000001|选择分析基金/)
+  assert.equal(view.nodes().some(n => n.props?.id === 'advice-fund-keyword'), false)
+
+  view.route.query = { tab: 'advice-history' }
+  await settle()
+  assert.match(view.text(), /建议组件 000002 历史/)
+  assert.equal(view.calls.overview, 0)
+  assert.deepEqual(view.calls.watchlist, [])
+  assert.deepEqual(view.calls.generate, [])
 })
 test('切换基金保留栏目和原持仓来源，清除上一份报告定位',async t=>{
   const from='/portfolio?section=holdings&page=2&holding=000002'
@@ -120,7 +133,7 @@ test('旧持仓检查和效果回看链接回到最新建议，当前基金提�
   view.route.query={...view.route.query,section:'review'};await settle()
   assert.match(view.text(),/建议组件 000002/);assert.doesNotMatch(view.text(),/建议组件 000002 历史/)
   const reminder=view.nodes().find(n=>n.type==='a'&&textOf(n).includes('设置该基金提醒'))
-  assert.equal(reminder.props['data-section'],'rules');assert.equal(reminder.props['data-fund'],'000002')
+  assert.equal(reminder.props['data-section'],'holding-rules');assert.equal(reminder.props['data-fund'],'000002')
   assert.deepEqual(view.calls.draft,[]);assert.deepEqual(view.calls.rules,[])
   assert.deepEqual(view.calls.generate,[])
 })

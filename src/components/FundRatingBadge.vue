@@ -32,6 +32,7 @@ const partialLabel = computed(() => {
 <template>
   <span class="rating-badge">
     <strong>{{ partialLabel || label }}</strong>
+    <span v-if="value?.message === '估算分' && label.endsWith(' 分')" class="rating-review">估算分</span>
     <span
       v-if="value?.incompleteReviewedOn && label !== '评级待更新'"
       class="rating-review"

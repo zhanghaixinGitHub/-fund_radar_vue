@@ -56,7 +56,7 @@ async function mount(t, position, { canWrite = true, canPlan = true } = {}) {
     '@/stores/auth': url('export const useAuthStore = () => ({ hasPermission: () => false })'),
     '@/composables/usePortfolioRequest': url('export const usePortfolioRequest = () => ({ data: { value: null } })'),
     'vue-router': url("export const useRoute = () => ({ fullPath: '/portfolio?section=holdings&holding=008888' })"),
-    '@/components/DecisionPanelV2.vue': url(`import { h } from '${vueUrl}'; export default { props: ['fundCode'], setup: props => () => h('div', { class: 'decision-stub' }, '综合建议 ' + props.fundCode) }`),
+    '@/components/DecisionPanelV2.vue': url(`export default { setup() { throw new Error('快速查看不应加载持仓分析组件') } }`),
   })) code = code.replaceAll(`from '${from}'`, `from '${to}'`).replaceAll(`from "${from}"`, `from '${to}'`)
   code = code.replace('dialog.value?.showModal();', `globalThis[${JSON.stringify(key)}] = dialog.value; dialog.value?.showModal();`)
   const component = (await import(url(code))).default
@@ -64,7 +64,7 @@ async function mount(t, position, { canWrite = true, canPlan = true } = {}) {
   let closes = 0
   const root = { children: [] }
   const app = renderer.createApp({ setup: () => () => h(component, {
-    position, plan: null, initialReport: null, canWrite, canPlan,
+    position, plan: null, canWrite, canPlan,
     onTrade: mode => trades.push(mode), onClose: () => { closes++ },
   }) })
   app.component('RouterLink', { setup: (_props, { slots }) => () => h('a', slots.default?.()) })
@@ -82,7 +82,8 @@ async function mount(t, position, { canWrite = true, canPlan = true } = {}) {
 
 test('快速查看展示持仓摘要和详情入口，交易操作继续发出原模式', async t => {
   const view = await mount(t, recorded)
-  assert.match(view.text(), /持有金额（元）.*昨日收益（元）.*持有收益（元）.*持有收益率.*查看详情.*持仓操作.*持仓分析.*综合建议 008888/)
+  assert.match(view.text(), /持有金额（元）.*昨日收益（元）.*持有收益（元）.*持有收益率.*查看详情.*持仓操作/)
+  assert.doesNotMatch(view.text(), /持仓分析|综合建议/)
   assert.equal(view.dialog().open, true)
   for (const label of ['加仓', '卖出', '设置定投']) {
     const button = view.buttons().find(node => textOf(node).trim() === label)

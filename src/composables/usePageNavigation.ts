@@ -14,6 +14,11 @@ export interface PageSection {
   group?: string
 }
 
+const predictionSections: PageSection[] = [
+  { key: 'research', label: '走势预测', group: '预测分析' },
+  { key: 'prediction-history', label: '预测历史' },
+]
+
 const pageSections: Record<string, PageSection[]> = {
   'fund-managers': [{ key: 'directory', label: '经理查找' }],
   'fund-manager-detail': [
@@ -39,11 +44,10 @@ const pageSections: Record<string, PageSection[]> = {
     { key: 'holdings', label: '基金持仓', group: '持仓与经营' },
     { key: 'company', label: '持仓公司经营' },
     { key: 'documents', label: '公告与动态', group: '资讯动态' },
-    { key: 'research', label: '走势预测', group: '预测分析' },
-    { key: 'prediction-history', label: '预测历史' },
+    ...predictionSections,
     { key: 'rules', label: '提醒设置', group: '我的设置' },
   ],
-  // 市场详情只展示基金资料；走势预测与历史记录统一从“我的关注”进入。
+  // 市场详情只展示基金资料。
   'fund-detail': [
     { key: 'basic', label: '基础资料', group: '基金概况' },
     { key: 'manager', label: '基金经理' },
@@ -58,10 +62,11 @@ const pageSections: Record<string, PageSection[]> = {
   ],
   'portfolio-fund-detail': [
     { key: 'position', label: '持仓概况', group: '持仓详情' },
+    { key: 'advice', label: '最新建议', group: '持仓分析' },
+    { key: 'advice-history', label: '建议历史' },
     { key: 'orders', label: '交易记录', group: '交易与收益' },
     { key: 'earnings', label: '收益明细' },
     { key: 'plans', label: '定投计划', group: '定投管理' },
-    { key: 'reminders', label: '提醒设置', group: '我的设置' },
   ],
   'portfolio-snapshot': [
     { key: 'overview', label: '总览', group: '账户概览' },
@@ -112,6 +117,7 @@ const holdingMaterialSections = pageSections['fund-detail']!.map(item => ({
   ...item,
   key: holdingMaterialPrefix + item.key,
 }))
+const holdingReminderSection = { key: 'reminders', label: '提醒设置', group: '我的设置' }
 
 const moduleNames: Record<string, string> = {
   'fund-managers': '基金经理', 'fund-manager-detail': '基金经理', 'manager-related-fund': '基金经理',
@@ -119,7 +125,7 @@ const moduleNames: Record<string, string> = {
   watchlist: '我的关注', 'watchlist-fund-detail': '我的关注',
   'portfolio-snapshot': '我的持仓', notifications: '站内提醒', profile: '个人信息',
   'portfolio-earnings': '我的持仓', 'portfolio-fund-detail': '我的持仓',
-  'portfolio-advice': '持仓分析',
+  'portfolio-advice': '我的持仓',
   'admin-dashboard': '工作台', 'admin-sync-center': '数据同步', 'admin-users': '用户管理',
   'admin-sim-fee-rules': '费率维护',
 }
@@ -160,7 +166,9 @@ export function usePageNavigation() {
     if (isList.value) return [{ key: 'all', label: routeName.value === 'watchlist' ? '全部关注' : '全部基金' },
       ...fundTypeOptions.map((type, index) => ({ key: type.value, label: type.label, group: index === 0 ? '按基金类型' : undefined }))]
     const items = pageSections[routeName.value === 'portfolio-earnings' ? 'portfolio-snapshot' : routeName.value] ?? []
-    return isHoldingDetail.value && auth.hasPermission('FUND_READ') ? [...items, ...holdingMaterialSections] : items
+    if (!isHoldingDetail.value) return items
+    const fundSections = auth.hasPermission('FUND_READ') ? [...holdingMaterialSections, ...predictionSections] : []
+    return [...items, ...fundSections, holdingReminderSection]
   })
   const section = computed(() => {
     if (routeName.value === 'portfolio-earnings') return 'earnings'
@@ -170,7 +178,7 @@ export function usePageNavigation() {
         return holdingMaterialSections.find(item => item.key === holdingMaterialPrefix + route.query.material)?.key
           ?? holdingMaterialPrefix + 'basic'
       }
-      return pageSections['portfolio-fund-detail']!.find(item => item.key === route.query.tab)?.key ?? 'position'
+      return sections.value.find(item => !item.key.startsWith(holdingMaterialPrefix) && item.key === route.query.tab)?.key ?? 'position'
     }
     const rawCandidate = isList.value ? route.query.type : route.query.section
     // 兼容旧公告链接，改为共用资料页；旧提醒链接在关注入口保留。
@@ -193,7 +201,7 @@ export function usePageNavigation() {
     if (routeName.value === 'portfolio-earnings') return null
     if ((routeName.value === 'watchlist-fund-detail' || routeName.value === 'portfolio-snapshot')
       && typeof route.query.from === 'string' && route.query.from.split('?')[0] === '/portfolio') return portfolioReturnPath(route.query.from)
-    // 从顶栏直接进入持仓分析时没有来源页，不显示返回链接。
+    // 兼容直接打开且没有来源的旧分析链接。
     if (routeName.value === 'portfolio-advice') {
       return typeof route.query.from === 'string' ? portfolioReturnPath(route.query.from) : null
     }

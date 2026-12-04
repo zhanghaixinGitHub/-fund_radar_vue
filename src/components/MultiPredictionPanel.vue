@@ -2,11 +2,12 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import PredictionHistoryDrawer from '@/components/PredictionHistoryDrawer.vue'
 import { readCurrentForecast } from '@/api/predictionReview'
+import type { FundPredictionScope } from '@/api/multiPrediction'
 import type { CurrentForecast, ReviewHorizon } from '@/types/predictionReview'
 import { createReviewRequestGuard, forecastDateText, isSupplementaryReview, reviewDateRange, reviewDirection, reviewHorizons, reviewTitle } from '@/utils/predictionReview'
 import '@/styles/prediction.css'
 
-const props = defineProps<{ fundCode: string }>()
+const props = defineProps<{ fundCode: string; scope?: FundPredictionScope }>()
 const forecast = ref<CurrentForecast | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -47,7 +48,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const value = await readCurrentForecast(code)
+    const value = await readCurrentForecast(code, props.scope)
     if (guard.current(token, props.fundCode)) {
       forecast.value = value
       scheduleWindowRefresh()
@@ -80,7 +81,7 @@ onBeforeUnmount(() => { guard.invalidate(); globalThis.clearTimeout(windowTimer)
       <header class="forecast-heading">
         <div>
           <h2>接下来，可能涨还是跌？</h2>
-          <p v-if="current?.window.baseNavDate">基准净值日 {{ current.window.baseNavDate }}</p>
+          <p v-if="targetDate">下一个交易日 {{ targetDate }}</p>
         </div>
       </header>
       <p class="forecast-caution">
