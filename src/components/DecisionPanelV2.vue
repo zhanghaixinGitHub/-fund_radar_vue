@@ -32,7 +32,10 @@ const clockNow = ref(Date.now())
 const clockTimer = globalThis.setInterval(() => { clockNow.value = Date.now() }, 30_000)
 const needsReview = computed(() => !!report.value && (['LEGACY', 'CHANGED', 'EXPIRED', 'UNVERIFIED'].includes(report.value.applicability ?? '') || Date.parse(report.value.validUntil) <= clockNow.value))
 const isNew = computed(() => ['HOLDING_ADVICE_V4_EVIDENCE', 'HOLDING_ADVICE_V5_PERSONAL'].includes(report.value?.strategyVersion ?? ''))
-const title = computed(() => reportLoading.value ? '正在读取综合建议…' : error.value && !report.value ? '综合建议暂时无法读取' : needsReview.value ? '已有建议需重新评估' : report.value?.adviceState === 'INSUFFICIENT' ? '暂不形成综合建议' : report.value?.generationStatus === 'FAILED' ? '本次建议生成失败' : labels[report.value?.decision ?? ''] ?? '尚无综合建议')
+const hasSingleColumnAdvice = (code?: string) => ['008888', '002112'].includes(code ?? '')
+const simplified = computed(() => hasSingleColumnAdvice(report.value?.fundCode))
+const brief = computed(() => isNew.value && (simplified.value || !needsReview.value) ? report.value?.adviceBrief : undefined)
+const title = computed(() => reportLoading.value ? '正在读取综合建议…' : error.value && !report.value ? '综合建议暂时无法读取' : needsReview.value ? '已有建议需重新评估' : report.value?.adviceState === 'INSUFFICIENT' ? '暂不形成综合建议' : report.value?.generationStatus === 'FAILED' ? '本次建议生成失败' : brief.value?.action ?? labels[report.value?.decision ?? ''] ?? '尚无综合建议')
 /** 历史接口按二十条读取，展示窗口和核对结果同步合并，避免切换条数后记录错配。 */
 async function load() {
   const run = ++sequence; error.value = ''; outcomeError.value = ''
@@ -139,11 +142,17 @@ onBeforeUnmount(() => { ++sequence; globalThis.clearInterval(clockTimer) })
         v-if="needsReview"
         role="status"
       >
-        {{ report.applicabilityMessage || '这份建议的适用时间已过，请重新评估。' }} 下方保留当时原文。
+        {{ report.applicabilityMessage || '这份建议的适用时间已过，请重新评估。' }}
+        {{ report.fundCode === '008888' ? '下方可查看当时的判断依据。' : '下方保留当时原文。' }}
+      </p>
+      <p v-if="needsReview && brief">
+        <strong>当时建议 · {{ brief.action }}</strong>
       </p>
       <HoldingAdviceDetails
         :report="report"
         :compact="compact"
+        :brief="brief"
+        :simplified="simplified"
       />
     </template>
     <template v-else-if="report && !historyOnly">
@@ -218,14 +227,12 @@ onBeforeUnmount(() => { ++sequence; globalThis.clearInterval(clockTimer) })
             {{ item }}
           </li>
         </ul>
-        <h3>执行条件</h3><ul>
-          <li
-            v-for="item in report.executionConstraints"
-            :key="item"
-          >
-            {{ item }}
-          </li>
-        </ul>
+        <template v-if="report.fundCode !== '008888'">
+          <h3>执行条件</h3>
+          <ul>
+            <li v-for="item in report.executionConstraints" :key="item">{{ item }}</li>
+          </ul>
+        </template>
       </details>
     </template>
     <p v-else-if="!error && !historyOnly">
@@ -273,12 +280,14 @@ onBeforeUnmount(() => { ++sequence; globalThis.clearInterval(clockTimer) })
     </div>
     <PredictionHistoryDrawer
       v-if="selectedHistory"
-      :title="`${time(selectedHistory.generatedAt)} · 当时依据与核对`"
+      :title="`${time(selectedHistory.generatedAt)} · ${hasSingleColumnAdvice(selectedHistory.fundCode) && selectedHistory.adviceBrief ? selectedHistory.adviceBrief.action : '当时依据与核对'}`"
       @close="selectedHistory = null"
     >
       <HoldingAdviceDetails
         v-if="['HOLDING_ADVICE_V4_EVIDENCE', 'HOLDING_ADVICE_V5_PERSONAL'].includes(selectedHistory.strategyVersion)"
         :report="selectedHistory"
+        :brief="selectedHistory.adviceBrief"
+        :simplified="hasSingleColumnAdvice(selectedHistory.fundCode) && !!selectedHistory.adviceBrief"
       />
       <template v-else>
         <h3>当时依据</h3>

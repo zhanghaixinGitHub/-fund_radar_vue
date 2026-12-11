@@ -183,6 +183,12 @@ onBeforeUnmount(() => { guard.invalidate(); globalThis.clearTimeout(windowTimer)
           >
             {{ selected.decision === 'ABSTAIN' ? '本次尚未给出方向；' : '以下方向需要所列条件成立；' }}{{ selected.endDate ? '请结合实际区间查看。' : '结束估值日仍待核实，名义到期日不代表已确认终点。' }}
           </p>
+          <p
+            v-else-if="selected.kind === 'ESTIMATED_OUTLOOK'"
+            class="forecast-warning"
+          >
+            {{ selected.estimatedEndDateBasis }} 正式估值日确认后重新核对。
+          </p>
           <p class="forecast-basis-summary">
             {{ selected.summary || reviewDirection(selected) }}
           </p>

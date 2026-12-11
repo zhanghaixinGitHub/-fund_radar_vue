@@ -13,6 +13,7 @@ import { shanghaiDate } from '@/utils/simulation'
 import PredictionEvidenceBody from '@/components/PredictionEvidenceBody.vue'
 import AnalysisReviewBody from '@/components/AnalysisReviewBody.vue'
 import { readPredictionReviewHistory } from '@/api/predictionReview'
+import PredictionHistoryCard from '@/components/PredictionHistoryCard.vue'
 import PredictionHistoryReview from '@/components/PredictionHistoryReview.vue'
 import PredictionHistoryDrawer from '@/components/PredictionHistoryDrawer.vue'
 
@@ -260,12 +261,16 @@ onBeforeUnmount(() => { sequence++ })
             v-if="slot.review"
             :period="slot.review"
           />
-          <div v-else-if="slot.item && slot.view">
-            <strong
-              class="history-direction"
-              :class="`tone-${slot.view.tone}`"
-            >{{ slot.view.direction }}</strong>
-            <p class="history-period">
+          <PredictionHistoryCard
+            v-else-if="slot.item && slot.view"
+            :direction="slot.view.direction"
+            :tone="slot.view.tone"
+            :analysis-at="slot.item.generatedAt"
+            :actual="slot.view.actualDirection ? slot.view.actual : undefined"
+            :result="slot.view.result === '缺少数据' && !slot.view.actualDirection ? slot.view.actual : slot.view.result"
+            :result-tone="slot.view.resultTone"
+          >
+            <template #dates>
               <template v-if="slot.item.kind === 'daily'">
                 对比 {{ slot.view.comparisonDate }} 净值
                 <template v-if="slot.view.dataDate !== slot.view.comparisonDate">
@@ -278,38 +283,19 @@ onBeforeUnmount(() => { sequence++ })
               <template v-else>
                 至 {{ slot.view.endDate }}{{ slot.view.estimated ? '（预计）' : '' }}
               </template>
-            </p>
-            <dl class="history-results">
-              <div>
-                <dt>实际涨跌</dt><dd>
-                  {{ slot.view.actual }}<span
-                    v-if="slot.view.actualDirection"
-                    class="history-actual-direction"
-                  > · {{ slot.view.actualDirection }}</span>
-                </dd>
-              </div>
-              <div>
-                <dt>结果</dt><dd>
-                  <span
-                    class="history-result"
-                    :class="`is-${slot.view.resultTone}`"
-                  >{{ slot.view.result }}</span>
-                </dd>
-              </div>
-            </dl>
-            <p class="history-generated">
-              生成于 {{ timeText(slot.item.generatedAt) }}
-            </p>
-            <button
-              class="history-link history-basis-toggle"
-              :aria-expanded="expandedId === slot.item.id"
-              aria-haspopup="dialog"
-              :aria-label="`${day.date} ${slot.label}预测依据`"
-              @click="toggleEvidence(slot.item)"
-            >
-              查看依据 <span aria-hidden="true">›</span>
-            </button>
-          </div>
+            </template>
+            <template #action>
+              <button
+                type="button"
+                :aria-expanded="expandedId === slot.item.id"
+                aria-haspopup="dialog"
+                :aria-label="`查看当时依据：${day.date} ${slot.label}预测`"
+                @click="toggleEvidence(slot.item)"
+              >
+                查看当时依据 <span aria-hidden="true">›</span>
+              </button>
+            </template>
+          </PredictionHistoryCard>
           <p
             v-else
             class="history-slot-empty"
@@ -405,7 +391,7 @@ onBeforeUnmount(() => { sequence++ })
 </template>
 
 <style scoped>
-.prediction-history { --history-rise: #b43d3d; --history-fall: #0f766e; --history-muted: #536c63; min-width: 0; margin-top: 24px; container: prediction-history / inline-size; overflow-anchor: none; }
+.prediction-history { --history-rise: #b43d3d; --history-fall: #0f766e; --history-muted: #536c63; --history-incorrect: #176348; min-width: 0; margin-top: 24px; container: prediction-history / inline-size; overflow-anchor: none; }
 .history-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
 .prediction-history .history-heading h2 { margin: 0; font-size: 20px; }
 .history-count { flex-shrink: 0; padding-top: 5px; color: #536c63; font-size: 12px; }
@@ -419,23 +405,7 @@ onBeforeUnmount(() => { sequence++ })
 .history-slot-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 .history-slot-heading h4 { margin: 0; font-size: 16px; }
 .history-slot-heading span { color: #536c63; font-size: 12px; }
-.history-direction { display: block; margin-top: 14px; font-size: 23px; line-height: 1.5; font-weight: 600; }
-.tone-up { color: var(--history-rise); }
-.tone-down { color: var(--history-fall); }
-.tone-flat, .tone-neutral, .tone-non_up, .tone-non-up { color: #536c63; }
-.history-period { margin: 6px 0 16px; color: #536c63; font-size: 12px; font-variant-numeric: tabular-nums; }
-.history-results { margin: 0; font-size: 13px; }
-.history-results > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
-.history-results dt { color: #536c63; }
-.history-results dd { margin: 0; font-variant-numeric: tabular-nums; }
-.history-actual-direction { color: #536c63; font-size: 12px; }
-.history-result { display: inline-block; padding: 2px 8px; border-radius: 5px; font-size: 12px; }
-.is-pending { background: #f0f3f1; color: #536c63; }
-.is-correct { background: #fcf1e9; color: #925623; }
-.is-incorrect { background: #e8f4ee; color: #176348; }
-.history-generated { margin: 16px 0 0; color: #647b72; font-size: 11px; font-variant-numeric: tabular-nums; }
 .history-link { display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 0; border: 0; background: transparent; color: #0f766e; font: inherit; font-size: 13px; text-align: left; text-decoration: none; cursor: pointer; }
-.history-basis-toggle { align-self: flex-start; margin-top: auto; }
 .history-link:hover { background: #dde7d6; text-decoration: none; }
 .prediction-history button:focus-visible { outline: 2px solid #0f766e; outline-offset: 3px; }
 .history-link:disabled { opacity: .55; cursor: wait; }

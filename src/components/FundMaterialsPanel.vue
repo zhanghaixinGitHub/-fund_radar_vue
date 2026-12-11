@@ -30,6 +30,12 @@ const company = computed(() => {
     && currentCompanies.value.some(c => c.stockCode === detail.stockCode) ? detail : null
 })
 const money = (n: number | null | undefined) => n == null ? '暂缺' : `${(n / 100_000_000).toLocaleString('zh-CN', { maximumFractionDigits: 2 })} 亿`
+function businessAmount(sales: number | null, currency: string | null) {
+  if (sales == null) return '暂缺'
+  if (currency !== 'CNY') return `${sales.toLocaleString('zh-CN')} ${currency ?? '币种暂缺'}`
+  if (Math.abs(sales) < 1_000_000) return `${sales.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} 元`
+  return `${money(sales)}元`
+}
 const pct = (n: number | null | undefined) => n == null ? '暂缺' : `${n.toFixed(2)}%`
 const title = computed(() => ({ holdings: '基金持仓', company: '持仓公司经营' })[props.view] ?? '基金资料')
 
@@ -88,7 +94,8 @@ watch(() => [props.fundCode, props.view, route.query.stock], () => {
 
 <template>
   <section
-    class="materials-panel analysis-section"
+    class="materials-panel"
+    :class="view === 'holdings' ? 'materials-panel--holdings' : 'analysis-section'"
     aria-labelledby="materials-title"
   >
     <div class="section-heading">
@@ -127,43 +134,61 @@ watch(() => [props.fundCode, props.view, route.query.stock], () => {
     </p>
     <template v-else>
       <template v-if="view === 'holdings' && report">
-        <label class="material-field">选择报告
-          <select
-            v-model="reportId"
-            @change="load"
-          >
-            <option value="">最新收录报告</option>
-            <option
-              v-for="r in data.reports"
-              :key="r.id"
-              :value="r.id"
-            >{{ r.title }}</option>
-          </select>
-        </label>
-        <p class="materials-note">
+        <div class="material-report-toolbar">
+          <label class="material-field material-report-field">
+            <span>选择报告</span>
+            <select
+              v-model="reportId"
+              @change="load"
+            >
+              <option value="">最新收录报告</option>
+              <option
+                v-for="r in data.reports"
+                :key="r.id"
+                :value="r.id"
+              >{{ r.title }}</option>
+            </select>
+          </label>
+          <div class="material-stat-line">
+            <span>股票仓位 <strong>{{ pct(report.stockWeightPct) }}</strong></span>
+            <span>已披露股票 <strong>{{ report.holdings.length }} 只</strong></span>
+          </div>
+        </div>
+        <p class="materials-note material-report-note">
           持仓截至 <strong>{{ report.endDate }}</strong>，报告公布于 {{ report.publishedDate }}。{{ report.holdingsNotice || (report.fullDisclosure ? '本报告披露全部股票持仓，不代表实时持仓。' : '本报告仅披露部分股票持仓，不代表实时持仓。') }}
         </p>
-        <div class="material-stat-line">
-          <span>股票仓位 <strong>{{ pct(report.stockWeightPct) }}</strong></span>
-          <span>已披露股票 <strong>{{ report.holdings.length }} 只</strong></span>
-        </div>
         <div
           v-for="table in holdingTables"
           :key="table.name"
           class="material-table-wrap"
         >
-          <table class="material-table market-table" data-table-align data-align-right="2 3" data-align-center="4">
+          <table
+            class="material-table market-table market-table--compact"
+            data-table-align
+            data-align-right="2 3"
+            data-align-center="4"
+          >
             <caption>{{ table.name }} · 占基金净资产比例<span v-if="table.notice"> · {{ table.notice }}</span></caption>
             <thead>
               <tr>
                 <th scope="col">
                   {{ table.name === '股票持仓' ? '股票' : '名称' }}
-                </th><th scope="col">
+                </th>
+                <th
+                  class="material-weight-column"
+                  scope="col"
+                >
                   占比
-                </th><th scope="col">
+                </th>
+                <th
+                  class="material-value-column"
+                  scope="col"
+                >
                   持仓市值
-                </th><th
+                </th>
+                <th
                   v-if="table.holdings.some(h => companyCodes.has(h.stockCode))"
+                  class="material-action-column"
                   scope="col"
                 >
                   相关资料
@@ -175,25 +200,29 @@ watch(() => [props.fundCode, props.view, route.query.stock], () => {
                 v-for="h in table.holdings"
                 :key="h.stockCode || h.stockName"
               >
-                <td><strong>{{ h.stockName }}</strong><small>{{ h.stockCode }}</small></td>
+                <td class="material-holding-name">
+                  <strong>{{ h.stockName }}</strong>
+                  <small>{{ h.stockCode }}</small>
+                </td>
                 <td>{{ pct(h.weightPct) }}</td><td>{{ money(h.marketValue) }}</td>
-                <td
-                  v-if="table.holdings.some(row => companyCodes.has(row.stockCode))"
-                  class="material-actions"
-                >
-                  <button
+                <td v-if="table.holdings.some(row => companyCodes.has(row.stockCode))">
+                  <div
                     v-if="companyCodes.has(h.stockCode)"
-                    type="button"
-                    @click="navigate('company', h.stockCode)"
+                    class="material-actions"
                   >
-                    经营情况
-                  </button><button
-                    v-if="companyCodes.has(h.stockCode)"
-                    type="button"
-                    @click="navigate('documents', h.stockCode)"
-                  >
-                    公告
-                  </button>
+                    <button
+                      type="button"
+                      @click="navigate('company', h.stockCode)"
+                    >
+                      经营情况
+                    </button>
+                    <button
+                      type="button"
+                      @click="navigate('documents', h.stockCode)"
+                    >
+                      公告
+                    </button>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -264,6 +293,31 @@ watch(() => [props.fundCode, props.view, route.query.stock], () => {
           </select>
         </label>
         <template v-if="company">
+          <section
+            class="company-intro"
+            aria-labelledby="company-intro-title"
+          >
+            <h3 id="company-intro-title">
+              公司简介
+            </h3>
+            <template v-if="company.introduction">
+              <p class="company-intro-summary">
+                {{ company.introduction.summary }}
+              </p>
+              <a
+                class="company-intro-source"
+                :href="company.introduction.sourceUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >来源：{{ company.introduction.sourceName }}</a>
+            </template>
+            <p
+              v-else
+              class="materials-note"
+            >
+              暂缺已核实的公司简介。
+            </p>
+          </section>
           <p
             v-if="company.quote?.close != null"
             class="material-stat-line"
@@ -322,7 +376,7 @@ watch(() => [props.fundCode, props.view, route.query.stock], () => {
                 v-for="(b, i) in company.business"
                 :key="i"
               >
-                <span>{{ b.name }}</span><span>{{ b.currency === 'CNY' ? `${money(b.sales)}元` : `${b.sales?.toLocaleString('zh-CN') ?? '暂缺'} ${b.currency ?? '币种暂缺'}` }}</span>
+                <span>{{ b.name }}</span><span>{{ businessAmount(b.sales, b.currency) }}</span>
               </li>
             </ul>
           </details>
@@ -362,6 +416,8 @@ watch(() => [props.fundCode, props.view, route.query.stock], () => {
 
 <style scoped>
 .materials-panel { min-width: 0; }
+.materials-panel--holdings { margin-block-start: 12px; }
+.materials-panel--holdings .section-heading { margin-block-end: 8px; gap: 4px 12px; }
 .materials-note { color: var(--text-muted, #526a6b); font-size: .9rem; line-height: 1.7; }
 .material-field { display: grid; gap: .5rem; max-width: 44rem; margin: 1rem 0; }
 select { font: inherit; padding: .65rem .75rem; border: 1px solid #c9d9d6; border-radius: 6px; background: white; color: #173c40; min-width: 0; }
@@ -369,16 +425,34 @@ select { max-width: 100%; }
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
 button:focus-visible, select:focus-visible { outline: 3px solid #70b5aa; outline-offset: 3px; }
-.material-link, .material-actions button { border: 0; padding: .35rem 0; background: transparent; color: #087e79; text-align: left; }
+.material-link { border: 0; padding: .35rem 0; background: transparent; color: #087e79; text-align: left; }
+.company-intro { margin-block: 1rem 1.5rem; }
+.company-intro h3 { margin-block: 0 .5rem; }
+.company-intro p { margin-block: 0 .35rem; }
+.company-intro-summary { line-height: 1.7; }
+.company-intro-source { color: var(--text-muted, #526a6b); font-size: .9rem; text-decoration: underline; }
 .material-stat-line { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; margin: 1.4rem 0; }
 .material-stat-line strong { font-size: 1.2rem; margin-left: .4rem; }
+.material-report-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.material-field.material-report-field { display: flex; align-items: center; inline-size: min(27rem, 100%); margin: 0; }
+.material-report-field span { flex: none; }
+.material-report-field select { flex: 1; min-block-size: var(--button-filter-height, 38px); padding-block: .35rem; }
+.material-report-toolbar .material-stat-line { margin: 0; gap: 4px 16px; }
+.material-report-note { margin-block: 8px; }
 .material-table-wrap { overflow-x: auto; margin: 1rem 0 1.6rem; }
+.materials-panel--holdings .material-table-wrap { margin-block: 0 16px; }
 .material-table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
 .material-table caption { text-align: left; color: #526a6b; font-size: .85rem; padding-bottom: .75rem; }
+.materials-panel--holdings .material-table caption { padding-block-end: 6px; }
 .material-table th { background: #f0f6f4; font-weight: 600; }
 .material-table td, .material-table th { padding: .85rem 1rem; border-bottom: 1px solid #e0eae7; white-space: nowrap; }
 .material-table small { display: block; color: #677c7b; margin-top: .2rem; }
-.material-actions { display: flex; gap: 1rem; }
+.material-weight-column { inline-size: 15%; }
+.material-value-column { inline-size: 18%; }
+.material-value-column:last-child { inline-size: 28%; }
+.material-action-column { inline-size: 37%; }
+.material-holding-name strong { white-space: normal; overflow-wrap: anywhere; }
+.material-actions { display: inline-flex; align-items: center; gap: .5rem; vertical-align: middle; }
 .financial-table { font-size: .9rem; }
 .allocation-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; }
 .allocation-columns h3 small { font-size: .8rem; font-weight: normal; margin-left: .5rem; color: #526a6b; }
@@ -389,5 +463,9 @@ button:focus-visible, select:focus-visible { outline: 3px solid #70b5aa; outline
 .material-document-list { padding: 0; list-style: none; }
 .material-document-list li { padding: 1.1rem 0; border-bottom: 1px solid #e0eae7; }
 .document-meta { display: flex; flex-wrap: wrap; gap: .85rem; font-size: .8rem; color: #687c7b; margin-bottom: .4rem; }
-@media (max-width: 700px) { .allocation-columns { grid-template-columns: 1fr; gap: 1rem; } .material-table td, .material-table th { padding: .7rem; } }
+@media (max-width: 700px) {
+  .allocation-columns { grid-template-columns: 1fr; gap: 1rem; }
+  .material-table td, .material-table th { padding: .7rem; }
+  .materials-panel--holdings .material-table :is(th, td) { padding-inline: .25rem; }
+}
 </style>

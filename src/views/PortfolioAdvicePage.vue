@@ -514,7 +514,10 @@ onBeforeUnmount(() => { alive = false; generation++; positionsGeneration++; canc
         >
           <strong>还没有保存的建议</strong><p>可以点击“更新并留档”保存当前判断；资料不足时会说明原因。</p>
         </div>
-        <p class="advice-schedule sim-muted">
+        <p
+          v-if="section !== 'latest' || !['008888', '002112'].includes(code)"
+          class="advice-schedule sim-muted"
+        >
           生成后保存当时依据 · 内容变化另存记录 · 历史原文保留
         </p>
       </template>

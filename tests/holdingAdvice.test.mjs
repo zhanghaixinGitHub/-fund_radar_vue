@@ -63,6 +63,7 @@ async function mount(t, readResult, options = {}) {
     saveStrategyPreference: async () => ({}),
   }
   const details = compile('../src/components/HoldingAdviceDetails.vue', {
+    '@/components/PredictionHistoryDisclosure.vue': url(`import {h} from '${vue}';export default {props:['title'],setup:(props,{slots})=>()=>h('section',{},[h('h3',{},props.title),slots.default?.()])}`),
     '@/utils/holdingAdvicePresentation': url(stripTypeScriptTypes(read('../src/utils/holdingAdvicePresentation.ts'))),
   })
   const component = (await import(compile('../src/components/DecisionPanelV2.vue', {
@@ -75,7 +76,7 @@ async function mount(t, readResult, options = {}) {
     '@/utils/predictionHorizon': url(stripTypeScriptTypes(read('../src/utils/predictionHorizon.ts'))),
     '@/utils/pagination': url(stripTypeScriptTypes(read('../src/utils/pagination.ts'))),
   }))).default
-  const fund = ref('008888')
+  const fund = ref(options.fundCode ?? '008888')
   const root = { children: [] }
   const app = renderer.createApp({ setup: () => () => h(component, { fundCode: fund.value, compact: options.compact, historyOnly: options.historyOnly }) })
   app.component('RouterLink', { setup: (_, { slots }) => () => h('a', {}, slots.default?.()) })
@@ -85,7 +86,7 @@ async function mount(t, readResult, options = {}) {
   return { calls, fund, text: () => textOf(root), nodes: () => descendants(root), buttons: () => descendants(root).filter(n => n.type === 'button') }
 }
 test('完整报告按业务问题展示，不显示后台字段', async t => {
-  const view = await mount(t, code => report(code))
+  const view = await mount(t, code => report(code), { fundCode: '021740' })
   assert.match(view.text(), /为什么这样建议.*不同周期的依据与分歧.*有条件展望.*实际结束日期待核/)
   assert.match(view.text(), /操作前需要留意.*待确认买入.*什么变化后需要再看/)
   assert.doesNotMatch(view.text(), /HOLDING_ADVICE|CONDITIONAL_OUTLOOK|modelHash/)
@@ -104,12 +105,117 @@ test('过期和个人状态变化提示重新评估，原文保留', async t => 
   const expired = await mount(t, code => ({ ...report(code), validUntil: '2000-01-01T00:00:00Z' }))
   assert.match(expired.text(), /已有建议需重新评估/)
 })
+test('008888 三种建议和历史均不显示操作限制', async t => {
+  const saved = {
+    ...report('008888'),
+    generationStatus: 'SUCCEEDED',
+    diagnosisSnapshot: { disclosedOverlap: { checked: true, additionalAmount: '33.61' } },
+    positionSnapshot: { availableShares: '973.46806135' },
+    executionConstraints: ['持仓重叠：暂缓加仓。', '已有执行中的定投。', '未核齐本次申赎开放状态及逐笔持有期限费用。'],
+    adviceBrief: {
+      action: '继续持有，暂缓加仓',
+      reasons: ['短线偏弱，但重仓经营尚未确认恶化。'],
+      reconsider: '回款转差或订单延期时重新评估减仓。',
+      sourceCutoff: '2026-12-05T00:30:00+08:00',
+      holdingAsOf: '2026-09-30',
+      coveragePct: '64.56',
+      companies: Array.from({ length: 10 }, (_, index) => ({
+        stockCode: String(index), name: `重仓公司${index + 1}`, weightPct: '5.00', impact: '回款待观察。', reason: '报告期内经营现金已核。'
+      })),
+    },
+  }
+  for (const status of [
+    { applicability: 'CHANGED', applicabilityMessage: '订单已变化，请重新评估。' },
+    { validUntil: '2000-01-01T00:00:00Z' },
+  ]) {
+    const view = await mount(t, () => ({ ...saved, ...status }))
+    assert.match(view.text(), /已有建议需重新评估.*下方可查看当时的判断依据.*当时建议 · 继续持有，暂缓加仓/)
+    assert.match(view.text(), /为什么先持有.*短线偏弱.*33\.61元.*什么时候考虑减仓.*订单延期.*前十家公司对基金的影响.*64\.56%.*重仓公司10/)
+    assert.doesNotMatch(view.text(), /操作限制|973\.46806135|执行中的定投|逐笔费用/)
+    assert.equal(view.nodes().filter(node => node.type === 'tbody').flatMap(node => node.children).filter(node => node.type === 'tr').length, 10)
+    assert.deepEqual(view.calls.generate, [])
+  }
+
+  const current = await mount(t, () => saved)
+  assert.match(current.text(), /继续持有，暂缓加仓.*为什么先持有.*33\.61元/)
+  assert.doesNotMatch(current.text(), /当时建议|已有建议需重新评估|操作限制/)
+
+  const history = await mount(t, () => null, { historyOnly: true, history: [saved] })
+  history.buttons().find(node => /查看当时依据与核对/.test(textOf(node))).props.onClick()
+  await settle()
+  assert.match(history.text(), /为什么先持有.*短线偏弱.*重仓公司10/)
+  assert.doesNotMatch(history.text(), /操作限制|973\.46806135|执行中的定投|逐笔费用/)
+
+  const reduction = await mount(t, () => ({ ...saved, decision: 'REDUCE',
+    positionSnapshot: { availableShares: '100' },
+    executionConstraints: [...saved.executionConstraints, '存在冻结份额，已计入可卖限制。'],
+  }))
+  assert.match(reduction.text(), /为什么考虑减仓.*重仓公司10/)
+  assert.doesNotMatch(reduction.text(), /操作限制|可卖 100 份|冻结份额|执行中的定投|逐笔费用/)
+
+  for (const [decision, action, heading, overlap, overlapText] of [
+    ['REDUCE', '考虑减仓，先核对操作条件', '为什么考虑减仓', saved.diagnosisSnapshot, /33\.61元/],
+    ['AVOID', '暂缓操作', '为什么暂缓操作', { disclosedOverlap: { checked: false } }, /持仓重叠仍待核实/],
+  ]) {
+    const value = { ...saved, decision, applicability: 'CHANGED', diagnosisSnapshot: overlap,
+      positionSnapshot: { availableShares: '0' },
+      executionConstraints: ['已有待确认卖出。', '可追加现金尚待核对。'],
+      adviceBrief: { ...saved.adviceBrief, action, reasons: ['当时的操作依据。'], reconsider: '订单状态改变后复核。' } }
+    const view = await mount(t, () => value)
+    const content = view.text()
+    assert.ok(content.includes(`当时建议 · ${action}`))
+    assert.ok(content.includes(heading))
+    assert.match(content, overlapText)
+    assert.match(content, /当时的操作依据.*什么情况下重新评估.*订单状态改变后复核.*重仓公司10/)
+    assert.doesNotMatch(content, /操作限制|可卖 0 份|待确认卖出|可追加现金/)
+    assert.equal(view.nodes().find(node => node.type === 'tbody').children.filter(node => node.type === 'tr').length, 10)
+    assert.deepEqual(view.calls.generate, [])
+
+    const archive = await mount(t, () => null, { historyOnly: true, history: [value] })
+    archive.buttons().find(node => /查看当时依据与核对/.test(textOf(node))).props.onClick()
+    await settle()
+    assert.match(archive.text(), /重仓公司10/)
+    assert.doesNotMatch(archive.text(), /操作限制|可卖 0 份|待确认卖出|可追加现金/)
+    assert.ok(archive.text().includes(action))
+    assert.deepEqual(archive.calls.generate, [])
+  }
+})
+test('002112 复用单列建议且使用自身持仓口径', async t => {
+  const companies = Array.from({ length: 10 }, (_, index) => ({
+    stockCode: String(index), name: `002112重仓公司${index + 1}`, weightPct: '5.00', impact: '短期偏负', reason: '真实收盘与经营现金已经核对。'
+  }))
+  companies[0].publishedAt = '2026-12-04T20:34:36+08:00'
+  companies[1].publishedAt = '2026-12-04T18:16:20+08:00'
+  const saved = {
+    ...report('002112'),
+    strategyVersion: 'HOLDING_ADVICE_V5_PERSONAL', decision: 'AVOID', summary: '暂缓加仓，先核对估值和订单。',
+    diagnosisSnapshot: { disclosedOverlap: { checked: true, reportDate: '2026-09-30', additionalAmount: '72.44' } },
+    positionSnapshot: { availableShares: '359.60001240' },
+    executionConstraints: ['持仓重叠：其他基金投向同一批股票，本次暂缓加仓。', '已有待确认买入。', '已有执行中的定投。'],
+    adviceBrief: {
+      action: '暂缓操作', reasons: ['账户估值未覆盖基准日，二十日仍是预计日期。'], reconsider: '估值与正式日期补齐后复核。',
+      sourceCutoff: '2026-12-07T00:30:00+08:00', holdingAsOf: '2026-09-30', coveragePct: '73.17', companies,
+    },
+  }
+  const view = await mount(t, () => saved, { fundCode: '002112' })
+  assert.match(view.text(), /暂缓操作.*为什么暂缓操作.*账户估值未覆盖基准日.*72\.44元.*什么情况下重新评估.*近期公告与前十大公司影响.*73\.17%.*12月4日 20:34.*002112重仓公司10/)
+  assert.ok(view.text().indexOf('为什么暂缓操作') < view.text().indexOf('近期公告与前十大公司影响'))
+  assert.ok(view.text().indexOf('什么情况下重新评估') < view.text().indexOf('近期公告与前十大公司影响'))
+  assert.doesNotMatch(view.text(), /不建议买入|底层ETF间接持股|这几天发生了什么|查看公告|操作限制|可卖 359\.60001240|待确认买入|执行中的定投/)
+  assert.equal(view.nodes().filter(node => node.type === 'tbody').flatMap(node => node.children).filter(node => node.type === 'tr').length, 10)
+
+  const archive = await mount(t, () => null, { fundCode: '002112', historyOnly: true, history: [saved] })
+  archive.buttons().find(node => /查看当时依据与核对/.test(textOf(node))).props.onClick()
+  await settle()
+  assert.match(archive.text(), /暂缓操作.*002112重仓公司10/)
+  assert.doesNotMatch(archive.text(), /操作限制|可卖 359\.60001240/)
+})
 test('抽屉只读核对最新报告，不自动生成', async t => {
   const view = await mount(t, code => report(code), { compact: true })
   assert.deepEqual(view.calls.read, ['008888'])
   assert.deepEqual(view.calls.generate, [])
-  assert.match(view.text(), /短期与中期分歧.*待确认买入/)
-  assert.doesNotMatch(view.text(), /评分、诊断与其他已知事实/)
+  assert.match(view.text(), /短期与中期分歧/)
+  assert.doesNotMatch(view.text(), /评分、诊断与其他已知事实|操作前留意|待确认买入/)
 })
 test('建议页面不再显示生成按钮，仍可切换基金查看已有建议', async t => {
   const view = await mount(t, code => report(code))
@@ -162,7 +268,7 @@ test('抽屉显示周期分歧的关键摘录，详细原文只在完整页保�
   const compact = await mount(t, () => value, { compact: true })
   assert.match(compact.text(), /关键依据.*五日依据.*短期承接偏弱.*二十日依据.*中期经营有支持/)
   assert.doesNotMatch(compact.text(), /详细原文标记|评分分项|持有有成本/)
-  const full = await mount(t, () => value)
+  const full = await mount(t, code => ({ ...value, fundCode: code }), { fundCode: '021740' })
   assert.match(full.text(), /基金质量与评分分项.*收益能力.*风险控制.*费用/)
   assert.match(full.text(), /详细原文标记及后续完整分析/)
   assert.match(full.text(), /年管理费率0.50%.*年托管费率0.10%/)
@@ -174,7 +280,7 @@ test('抽屉不因缩短内容而隐藏关键缺项、冻结或本人规则', as
     missingOptionalFactors: ['完整评分不足。', '二十日缺少明确方向。'],
     executionConstraints: ['一般说明。', '已有待确认卖出，不重复卖出。', '存在冻结份额。'],
     opposingEvidence: ['已达到本人确认的止盈线，应复核持仓。'] }
-  const view = await mount(t, () => value, { compact: true })
+  const view = await mount(t, code => ({ ...value, fundCode: code }), { compact: true, fundCode: '021740' })
   assert.match(view.text(), /尚缺依据.*完整评分不足.*二十日缺少明确方向/)
   assert.match(view.text(), /操作前留意.*待确认卖出.*冻结份额.*本人确认的止盈线/)
 })

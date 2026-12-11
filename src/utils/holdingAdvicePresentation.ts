@@ -14,13 +14,15 @@ function excerpt(value: string, limit = 90): string {
 
 export function holdingKeyEvidence(report: DecisionReport): AdviceExcerpt[] {
   const rows: AdviceExcerpt[] = []
-  if (report.timingAssessment) rows.push({ title: '综合取舍', text: excerpt(report.timingAssessment) })
-  const active = (report.periodAssessments ?? []).filter(period => period.kind === 'DATED_ANALYSIS'
+  const active = (report.periodAssessments ?? []).filter(period => ['DATED_ANALYSIS', 'ESTIMATED_OUTLOOK'].includes(period.kind)
     && ['UP', 'DOWN', 'FLAT'].includes(period.decision) && ['T5_V1', 'T20_V1'].includes(period.horizonId))
   const short = active.find(period => period.horizonId === 'T5_V1')
   const medium = active.find(period => period.horizonId === 'T20_V1')
-  if (short && medium && short.decision !== medium.decision) {
-    rows.push({ title: '五日依据', text: excerpt(short.summary) }, { title: '二十日依据', text: excerpt(medium.summary) })
+  const estimated = medium?.kind === 'ESTIMATED_OUTLOOK'
+  if (report.timingAssessment) rows.push({ title: '综合取舍', text: estimated ? report.timingAssessment : excerpt(report.timingAssessment) })
+  if (short && medium && (short.decision !== medium.decision || estimated)) {
+    rows.push({ title: '五日依据', text: estimated ? short.summary : excerpt(short.summary) },
+      { title: estimated ? '二十日参考依据' : '二十日依据', text: estimated ? medium.summary : excerpt(medium.summary) })
   } else {
     const main = medium ?? short
     if (main) {
@@ -42,7 +44,7 @@ export function holdingQualityRows(value?: string): AdviceExcerpt[] {
 
 /** 重要订单、冻结和规则限制不截断；费用未知用对应业务短句说明。 */
 export function holdingImportantLimits(report: DecisionReport): string[] {
-  const limits = report.executionConstraints.filter(text => /已有待确认|已有执行中的定投|冻结|已确认减仓线|已设置高点回撤提醒|已设置持仓亏损提醒|暂缓操作不代表/.test(text))
+  const limits = report.executionConstraints.filter(text => /已有待确认|已有执行中的定投|冻结|已确认减仓线|已设置高点回撤提醒|已设置持仓亏损提醒|暂缓操作不代表|持仓重叠/.test(text))
   for (const text of report.opposingEvidence) if (/本人确认|本人设置|已确认个人规则|本人预计用款/.test(text)) limits.push(text)
   if (report.executionConstraints.some(text => text.startsWith('未核齐本次申赎'))) limits.push('申赎开放状态及逐笔费用尚未核齐，操作前需核对；本次不提供精确买卖数量。')
   return [...new Set(limits)]

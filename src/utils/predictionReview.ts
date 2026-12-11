@@ -15,7 +15,8 @@ export function assertPredictionReview(value: PredictionReview | null, code: str
   for (const period of value.periods) {
     if (!reviewHorizons.some(h => h.id === period.horizonId) || seen.has(period.horizonId)
       || !['UP', 'DOWN', 'FLAT', 'ABSTAIN'].includes(period.decision)
-      || !['DATED_ANALYSIS', 'RETROSPECTIVE', 'CONDITIONAL_OUTLOOK'].includes(period.kind)
+      || !['DATED_ANALYSIS', 'RETROSPECTIVE', 'CONDITIONAL_OUTLOOK', 'ESTIMATED_OUTLOOK'].includes(period.kind)
+      || (period.kind === 'ESTIMATED_OUTLOOK' && (period.endDate !== null || !period.estimatedEndDate || !period.estimatedEndDateBasis))
       || period.confidence !== 'LOW'
       || !Array.isArray(period.conditions) || !Array.isArray(period.limitations)) {
       throw new Error('预测结果暂时无法核对。')
@@ -31,11 +32,13 @@ export function reviewTitle(id: ReviewHorizon, period?: PredictionReviewPeriod):
 export function reviewDirection(period?: PredictionReviewPeriod): string {
   if (!period) return '分析待更新'
   if (period.decision === 'ABSTAIN') return '暂不判断'
-  return { UP: '偏上涨', DOWN: '偏下跌', FLAT: '持平' }[period.decision]
+  const direction = { UP: '偏上涨', DOWN: '偏下跌', FLAT: '持平' }[period.decision]
+  return period.kind === 'ESTIMATED_OUTLOOK' ? `参考${direction}` : direction
 }
 export function forecastDateText(id: ReviewHorizon, start: string, dates?: ForecastPeriodDates): string {
   if (id === 'T1') return `目标日 ${start}`
   const prefix = `起始日 ${start}`
+  if (dates?.estimatedEndDate) return `${prefix} · 预计到期 ${dates.estimatedEndDate}（待确认）`
   const end = dates?.endDate
   const nominal = dates?.nominalEndDate
   if (end && dates?.endDateBasis !== 'CALENDAR_MONTH') return `${prefix} · 到期日 ${end}`

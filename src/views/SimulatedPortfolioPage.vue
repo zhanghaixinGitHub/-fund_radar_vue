@@ -124,6 +124,7 @@ const pagedPlans = computed(() => {
   return filteredPlans.value.slice(start, start + planPageSize.value)
 })
 const canWrite = computed(() => auth.hasPermission('SIM_PORTFOLIO_SELF_WRITE'))
+const showOrderActions = computed(() => canWrite.value && orders.value?.items.some(cancellable))
 const canPlan = computed(() => auth.hasPermission('SIM_PLAN_SELF_WRITE'))
 const jobStale = computed(() => !overview.value?.job?.completedAt || Date.now() - Date.parse(overview.value.job.completedAt) > 5 * 60_000)
 const planLabels = { ACTIVE: '执行中', PAUSED: '已暂停', ENDED: '已结束' }
@@ -321,6 +322,7 @@ onBeforeUnmount(() => { alive = false; detailGeneration++; globalThis.clearInter
     <template v-if="fundCode">
       <RouterLink
         class="workspace-return-link"
+        :class="{ 'holding-material-return': holdingMaterialSection === 'holdings' }"
         :to="holdingReturn"
       >
         ← 返回持仓列表
@@ -798,7 +800,7 @@ onBeforeUnmount(() => { alive = false; detailGeneration++; globalThis.clearInter
                         {{ simMoney(p.marketValue) }}
                       </td>
                       <td class="holdings-number">
-                        <span :class="simTone(p.yesterdayGain)">{{ simMoney(p.yesterdayGain) }}</span>
+                        <span :class="simTone(p.yesterdayGain)">{{ earningsMoney(p.yesterdayGain) }}</span>
                         <small>{{ p.yesterdayDate }}{{ p.yesterdayGain == null ? ' · 暂不可用' : '' }}</small>
                       </td>
                       <td class="holdings-number">
@@ -1034,36 +1036,103 @@ onBeforeUnmount(() => { alive = false; detailGeneration++; globalThis.clearInter
             还没有交易记录。
           </p><div
             v-else
-            class="sim-record-list"
+            class="sim-orders-scroll"
+            role="region"
+            aria-label="买卖订单列表"
+            tabindex="0"
           >
-            <article
-              v-for="order in orders.items"
-              :key="order.orderId"
+            <table
+              class="sim-orders-table"
+              aria-label="买卖订单"
+              data-table-align
+              data-align-right="3"
+              :data-align-center="showOrderActions ? 'last' : undefined"
             >
-              <header><strong>{{ order.fundName }}</strong><span class="sim-badge">{{ orderLabels[order.status] }}</span></header><p>{{ order.sourceKind === 'RECURRING' ? '定投买入' : order.side === 'BUY' ? '手动买入' : '卖出' }} · {{ order.side === 'BUY' ? `${simMoney(order.amount)} 元` : `${simShares(order.shares ?? 0)} 份` }}</p><p class="sim-muted">
-                提交时间 {{ simTime(order.createdAt) }} · 按 {{ order.tradeDate }} 净值结算
-                <template v-if="order.status === 'CONFIRMED' && order.confirmedAt">
-                  · 模拟确认时间 {{ simTime(order.confirmedAt) }}
-                </template>
-              </p><p v-if="order.execution">
-                确认 {{ simShares(order.execution.shares) }} 份 · 成交净值 {{ simMoney(order.execution.unitNav) }} · {{ order.side === 'SELL' ? '卖出收入' : '投入' }} {{ simMoney(order.execution.netAmount ?? order.execution.grossAmount) }} 元{{ order.execution.fee != null ? ` · 费用 ${simMoney(order.execution.fee)} 元` : '' }}{{ order.side === 'SELL' ? ` · 已实现收益 ${simMoney(order.execution.realizedGain)} 元` : '' }}
-              </p><p
-                v-if="order.side === 'BUY' && order.status !== 'CANCELLED' && order.eligibleDate"
-                class="sim-muted"
-              >
-                份额从 {{ order.eligibleDate }} 起可卖，须先完成确认。
-              </p><p v-if="order.status === 'PENDING'">
-                等待按上述日期的净值确认。
-              </p><button
-                v-if="canWrite && cancellable(order)"
-                class="secondary-button"
-                type="button"
-                :disabled="busy"
-                @click="cancel(order)"
-              >
-                撤销订单
-              </button>
-            </article>
+              <thead>
+                <tr>
+                  <th scope="col">
+                    基金
+                  </th>
+                  <th scope="col">
+                    交易类型
+                  </th>
+                  <th scope="col">
+                    金额 / 份额
+                  </th>
+                  <th scope="col">
+                    提交时间
+                  </th>
+                  <th scope="col">
+                    结算净值日
+                  </th>
+                  <th scope="col">
+                    状态
+                  </th>
+                  <th scope="col">
+                    订单明细
+                  </th>
+                  <th
+                    v-if="showOrderActions"
+                    scope="col"
+                  >
+                    操作
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="order in orders.items"
+                  :key="order.orderId"
+                >
+                  <th scope="row">
+                    {{ order.fundName }}
+                  </th>
+                  <td>{{ order.sourceKind === 'RECURRING' ? '定投买入' : order.side === 'BUY' ? '手动买入' : '卖出' }}</td>
+                  <td>{{ order.side === 'BUY' ? `${simMoney(order.amount)} 元` : `${simShares(order.shares ?? 0)} 份` }}</td>
+                  <td>{{ simTime(order.createdAt) }}</td>
+                  <td>{{ order.tradeDate }}</td>
+                  <td><span class="sim-badge">{{ orderLabels[order.status] }}</span></td>
+                  <td class="sim-order-detail">
+                    <details v-if="order.status === 'PENDING' || order.execution || (order.status === 'CONFIRMED' && (order.confirmedAt || (order.side === 'BUY' && order.eligibleDate)))">
+                      <summary>查看明细</summary>
+                      <p v-if="order.status === 'CONFIRMED' && order.confirmedAt">
+                        模拟确认时间 {{ simTime(order.confirmedAt) }}
+                      </p>
+                      <template v-if="order.execution">
+                        <p>确认份额 {{ simShares(order.execution.shares) }} 份</p>
+                        <p>成交净值 {{ simMoney(order.execution.unitNav) }}</p>
+                        <p>{{ order.side === 'SELL' ? '卖出收入' : '投入' }} {{ simMoney(order.execution.netAmount ?? order.execution.grossAmount) }} 元</p>
+                        <p v-if="order.execution.fee != null">
+                          费用 {{ simMoney(order.execution.fee) }} 元
+                        </p>
+                        <p v-if="order.side === 'SELL'">
+                          已实现收益 {{ simMoney(order.execution.realizedGain) }} 元
+                        </p>
+                      </template>
+                      <p v-if="order.side === 'BUY' && order.status !== 'CANCELLED' && order.eligibleDate">
+                        份额从 {{ order.eligibleDate }} 起可卖，须先完成确认。
+                      </p>
+                      <p v-if="order.status === 'PENDING'">
+                        等待按 {{ order.tradeDate }} 的净值确认。
+                      </p>
+                    </details>
+                    <span v-else>—</span>
+                  </td>
+                  <td v-if="showOrderActions">
+                    <button
+                      v-if="cancellable(order)"
+                      class="secondary-button"
+                      type="button"
+                      :disabled="busy"
+                      @click="cancel(order)"
+                    >
+                      撤销订单
+                    </button>
+                    <span v-else>—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div><ListPagination
             v-if="orders && orders.totalCount > 0"
             :page="orderPage"
@@ -1137,6 +1206,54 @@ onBeforeUnmount(() => { alive = false; detailGeneration++; globalThis.clearInter
 </template>
 
 <style scoped>
+.sim-orders-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+}
+.sim-orders-table {
+  width: 100%;
+  min-width: 760px;
+  margin: 0;
+  border-collapse: collapse;
+  background: var(--ui-surface);
+  font-size: 13px;
+}
+.sim-orders-table :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ui-line);
+  vertical-align: top;
+  white-space: nowrap;
+}
+.sim-orders-table tbody th {
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sim-orders-table tbody tr:last-child > :is(th, td) {
+  border-bottom: 0;
+}
+.sim-orders-table .sim-order-detail {
+  width: 18%;
+  white-space: normal;
+}
+.sim-order-detail summary {
+  width: fit-content;
+  color: var(--ui-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sim-order-detail p {
+  margin: 6px 0 0;
+  color: var(--ui-muted);
+  overflow-wrap: anywhere;
+}
+
+.workspace-return-link.holding-material-return { margin-block-end: 8px; }
 .holding-detail-header { margin: 0 0 8px; }
 .holding-detail-header h1 { margin: 0; }
 .holding-detail-header p { margin: 6px 0; }

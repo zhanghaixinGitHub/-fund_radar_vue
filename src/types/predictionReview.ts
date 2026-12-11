@@ -4,10 +4,18 @@ export interface ForecastPeriodDates {
   endDate: string | null
   nominalEndDate?: string | null
   endDateBasis?: string | null
+  estimatedEndDate?: string | null
+  estimatedEndDateBasis?: string | null
+}
+export type PredictionReviewHistoryOutcome = { status: 'WAITING_NAV' } | {
+  status: 'CHECKED'
+  actualDirection: 'UP' | 'DOWN' | 'FLAT'
+  navReturn: string
+  matches: boolean
 }
 export interface PredictionReviewPeriod extends ForecastPeriodDates {
   decision: 'UP' | 'DOWN' | 'FLAT' | 'ABSTAIN'
-  kind: 'DATED_ANALYSIS' | 'RETROSPECTIVE' | 'CONDITIONAL_OUTLOOK'
+  kind: 'DATED_ANALYSIS' | 'RETROSPECTIVE' | 'CONDITIONAL_OUTLOOK' | 'ESTIMATED_OUTLOOK'
   confidence: 'LOW'
   baseNavDate: string | null
   startDate: string | null
@@ -19,6 +27,7 @@ export interface PredictionReviewPeriod extends ForecastPeriodDates {
   conditions: string[]
   limitations: string[]
   awaitingReason: string | null
+  historyOutcome?: PredictionReviewHistoryOutcome
 }
 export interface PredictionReview {
   fundCode: string

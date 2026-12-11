@@ -32,14 +32,28 @@ export interface PredictionTask {
   failedItems: number; cancelledItems: number; pendingItems: number; fallbackItems: number; baselineItems: number
   items: { fundCode: string; horizonId: string; status: string; result: { error?: PredictionError } | null }[]
 }
+export interface HoldingAdviceBrief {
+  action: string
+  reasons: string[]
+  reconsider: string
+  estimatedEndDate?: string
+  sourceCutoff: string
+  holdingAsOf: string
+  coveragePct: string
+  companies: { stockCode: string; name: string; weightPct: string; publishedAt?: string; impact: string; reason: string }[]
+}
+
 export interface DecisionReport {
+  adviceBrief?: HoldingAdviceBrief
+  positionSnapshot?: { availableShares?: string | number | null } | null
+  diagnosisSnapshot?: { disclosedOverlap?: { checked: boolean; additionalAmount?: string } } | null
   adviceState?: 'READY' | 'QUALIFIED' | 'INSUFFICIENT' | 'FAILED'
   applicability?: 'CURRENT' | 'LEGACY' | 'CHANGED' | 'EXPIRED' | 'UNVERIFIED'
   applicabilityMessage?: string
   dataAsOf?: string
   qualityAssessment?: string; timingAssessment?: string; personalAssessment?: string
   reassessmentConditions?: string[]
-  periodAssessments?: { horizonId: string; decision: string; kind: string; summary: string; primaryReason: string; counterReason: string; startDate: string; endDate: string | null; sourceCutoff: string; conditions: string[]; limitations: string[] }[]
+  periodAssessments?: { horizonId: string; decision: string; kind: string; summary: string; primaryReason: string; counterReason: string; startDate: string; endDate: string | null; estimatedEndDate?: string | null; sourceCutoff: string; conditions: string[]; limitations: string[] }[]
   reportId: string; fundCode: string; generatedAt: string; validUntil: string; generationStatus: string
   decision: string | null; summary: string; supportingEvidence: string[]; opposingEvidence: string[]; neutralEvidence?: string[]
   facts: string[]; missingOptionalFactors: string[]; strategyVersion: string; preference: string; defaultPreference: boolean

@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PredictionHistoryDrawer from '@/components/PredictionHistoryDrawer.vue'
-defineProps<{ title: string; label: string }>()
+defineProps<{ title: string; label: string; closeLabel?: string }>()
 const open = ref(false)
 const route = useRoute()
 watch(() => route.fullPath, () => { open.value = false })
@@ -22,6 +22,7 @@ watch(() => route.fullPath, () => { open.value = false })
     <PredictionHistoryDrawer
       v-if="open"
       :title="title"
+      :close-label="closeLabel"
       @close="open = false"
     >
       <slot />

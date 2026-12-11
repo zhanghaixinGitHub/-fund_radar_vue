@@ -164,7 +164,7 @@ async function signOut(): Promise<void> {
           class="brand-mark"
           aria-hidden="true"
         >◒</span>
-        <span>基金雷达</span>
+        <span>数据分析</span>
       </RouterLink>
       <nav
         v-if="!isAdminArea"

@@ -16,6 +16,7 @@ const route = useRoute()
 /** 公司经营页和持仓表均通过 stock 传递公司范围，直接打开或前进后退也沿用该范围。 */
 const requestedStock = computed(() => typeof route.query.stock === 'string' ? route.query.stock : '')
 const result = ref<NewsFacts | null>(null)
+const coverage = computed(() => result.value?.limitations.find(note => note.startsWith('本轮核查')))
 const busy = ref(false)
 const error = ref('')
 const page = ref(1)
@@ -28,6 +29,9 @@ const heading = ref<InstanceType<typeof globalThis.HTMLHeadingElement> | null>(n
 const pageSize = ref(10)
 const preparedItems = computed(() => (result.value?.items ?? [])
   .map(item => ({ ...item, ...newsHeading(item.title), points: readingPoints(item), context: holdingContext(item.relation) })))
+const impactLabel = /^(发生了什么|对基金的影响|接下来观察)｜/
+const pointLabel = (point: string) => point.match(impactLabel)?.[1]
+const pointText = (point: string) => point.replace(impactLabel, '')
 // 沿用公告卡片中的关联公司，不把筛选选项解释为基金当前持仓；暂无要点的公司也保留，明确告知资料状态。
 const companies = computed(() => {
   const options = new Map(preparedItems.value.filter(item => item.company).map(item => [item.company, item.company]))
@@ -118,6 +122,7 @@ onBeforeUnmount(() => ++sequence)
       </button>
     </p>
     <template v-else-if="result">
+      <p v-if="coverage" class="coverage-note">{{ coverage }}</p>
       <div
         v-if="companies.length"
         class="news-filters"
@@ -158,7 +163,8 @@ onBeforeUnmount(() => ++sequence)
             v-for="point in item.points"
             :key="point"
           >
-            {{ point }}
+            <strong v-if="pointLabel(point)" class="news-point-label">{{ pointLabel(point) }}</strong>
+            {{ pointText(point) }}
           </li>
         </ul>
         <p
@@ -179,7 +185,7 @@ onBeforeUnmount(() => ++sequence)
       />
       <p class="coverage-note">
         <span v-if="unavailableCount">另有 {{ unavailableCount }} 条公告暂未能提取可靠要点。</span>
-        仅展示已取得的近期公告{{ result.complete ? '，未列出不代表没有重要事项。' : '，部分资料暂缺，未列出不代表没有重要事项。' }}
+        <span v-if="!coverage">仅展示已取得的近期公告{{ result.complete ? '，未列出不代表没有重要事项。' : '，部分资料暂缺，未列出不代表没有重要事项。' }}</span>
       </p>
     </template>
   </section>
@@ -200,6 +206,7 @@ h3 { margin: .45rem 0 .7rem; font-size: 1rem; font-weight: 650; line-height: 1.6
 .news-points { margin: 0; padding-left: 1.15rem; display: grid; gap: .4rem; }
 .news-points li { padding-left: .2rem; line-height: 1.75; overflow-wrap: anywhere; font-size: .925rem; }
 .news-points li::marker { color: var(--color-primary, #0f766e); }
+.news-point-label { display: block; font-weight: 650; }
 .news-context { margin: .85rem 0 0; padding-top: .7rem; border-top: 1px solid #edf1f0; font-size: .78rem; color: var(--color-text-secondary, #64748b); line-height: 1.6; }
 .coverage-note { margin: 1rem 0 0; color: var(--color-text-secondary, #64748b); font-size: .875rem; line-height: 1.7; }
 header span { color: var(--color-text-secondary, #64748b); font-size: .8rem; }

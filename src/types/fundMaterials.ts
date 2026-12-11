@@ -22,6 +22,7 @@ export interface MaterialFinancial {
   revenueGrowthPct: number | null; netProfitGrowthPct: number | null
 }
 export interface MaterialCompany extends MaterialCompanyOption {
+  introduction?: { summary: string; sourceName: string; sourceUrl: string } | null
   history: MaterialFinancial[]
   business: { name: string; sales: number | null; currency: string | null; endDate: string }[]
   disclosures: { category: string; endDate: string | null; publishedDate: string | null; summary: string }[]
